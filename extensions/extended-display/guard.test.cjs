@@ -30,6 +30,33 @@ test('entry scheme declarations register only named secure protocols, not early 
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('replays only an already registered entry scheme when target code runs after ready', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'guard-scheme-replay-'));
+  const entry = join(dir, 'main.cjs');
+  const calls = [];
+  const privileges = { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true, corsEnabled: true };
+  const appScheme = [{ scheme: 'app', privileges }];
+  let ready = false;
+  const electron = { protocol: { registerSchemesAsPrivileged: schemes => {
+    if (ready) throw new Error('protocol.registerSchemesAsPrivileged should be called before app is ready');
+    calls.push(schemes);
+  } } };
+  try {
+    writeFileSync(entry + '.protocols.json', JSON.stringify(['app']));
+    registerEntrySchemes(electron, entry);
+    ready = true;
+    assert.doesNotThrow(() => electron.protocol.registerSchemesAsPrivileged(appScheme));
+    assert.equal(calls.length, 1, 'the late call must not reach Electron');
+    for (const schemes of [
+      [{ scheme: 'other', privileges }],
+      [{ scheme: 'app', privileges: { ...privileges, bypassCSP: true } }],
+      [{ scheme: 'app', privileges: { standard: true } }],
+      [appScheme[0], appScheme[0]],
+    ]) assert.throws(() => electron.protocol.registerSchemesAsPrivileged(schemes), /entry scheme|approved/i);
+    assert.equal(calls.length, 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('chooses an extended display regardless of negative coordinates; rejects absent/mirrored/main targets', () => {
   assert.equal(chooseDisplay([primary, side], primary).id, 10);
   assert.throws(() => chooseDisplay([primary], primary), /extended display/i);

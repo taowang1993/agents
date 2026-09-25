@@ -26,8 +26,17 @@ function registerEntrySchemes(electron, entry) {
     || names.some(name => typeof name !== 'string' || !/^[a-z][a-z0-9+.-]{1,31}$/.test(name) || reserved.has(name))) {
     throw new Error('Invalid entry scheme declaration. Supply up to eight unique custom scheme names.');
   }
-  if (names.length) electron.protocol.registerSchemesAsPrivileged(names.map(scheme => ({ scheme,
-    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true, corsEnabled: true } })));
+  if (names.length) {
+    const { isDeepStrictEqual } = require('node:util');
+    const approved = names.map(scheme => ({ scheme,
+      privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true, corsEnabled: true } }));
+    electron.protocol.registerSchemesAsPrivileged(approved);
+    // Target main modules run after ready; their identical registration is already complete.
+    // Do not permit a late declaration to change names or privileges.
+    electron.protocol.registerSchemesAsPrivileged = schemes => {
+      if (!isDeepStrictEqual(schemes, approved)) throw new Error('Only the approved entry scheme declaration may be replayed.');
+    };
+  }
 }
 
 function chooseDisplay(displays, primary, requestedId) {
