@@ -77,4 +77,4 @@ async function startRun(input, signal) {
     throw new Error('Guarded Electron did not become ready within 10 seconds.');
   } catch (error) { await stopRun(run); throw error; }
 }
-module.exports = { startRun, stopRun };
+module.exports = { startRun, stopRun, remember };

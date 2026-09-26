@@ -5,24 +5,33 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 const require = createRequire(import.meta.url);
+// Pi reloads this TS entry; native createRequire helpers otherwise stay cached.
+for (const file of ['./guard.cjs', './runner.cjs', './system.cjs']) delete require.cache[require.resolve(file)];
 const { shellCommand, toolBlockReason } = require('./guard.cjs');
 const { startRun, stopRun } = require('./runner.cjs');
+const { startSystemBroker } = require('./system.cjs');
 
 export default async function extendedDisplay(pi: ExtensionAPI) {
   const runs = new Map<string, any>();
   let ceilingReady = false;
   let ceiling: { dispose(): void } | undefined;
+  let system: Promise<{ configPath: string; close(): Promise<void> }> | undefined;
+  const getSystem = () => system ??= startSystemBroker();
   // Children may execute only this intrinsically sandboxed shell, never a raw
   // builtin bash from a profile that accidentally omitted extension loading.
   pi.registerTool({
-    ...createBashTool(process.cwd(), { spawnHook: context => {
-      if (process.platform !== 'darwin') throw new Error('No unguarded shell fallback outside macOS.');
-      return { ...context, command: shellCommand(context.command) };
-    } }),
+    ...createBashTool(process.cwd()),
     name: 'guarded_bash',
     label: 'Guarded Bash',
+    async execute(id, params, signal, onUpdate) {
+      if (process.platform !== 'darwin') throw new Error('No unguarded shell fallback outside macOS.');
+      const broker = await getSystem();
+      return createBashTool(process.cwd(), { spawnHook: context => ({
+        ...context, command: shellCommand(context.command, broker.configPath),
+      }) }).execute(id, params, signal, onUpdate);
+    },
   });
-  pi.on('tool_call', (event) => {
+  pi.on('tool_call', async (event) => {
     const input = event.input as Record<string, unknown>;
     if (event.toolName === 'subagent' && !input.action && !ceilingReady) return { block: true, reason: 'Extended-display child capability gate is unavailable; refusing unguarded delegation.' };
     const reason = toolBlockReason(event.toolName, input);
@@ -32,7 +41,10 @@ export default async function extendedDisplay(pi: ExtensionAPI) {
       if (typeof input.command !== 'string') return { block: true, reason: 'Missing shell command.' };
       const marked = input as Record<symbol, unknown>;
       const key = Symbol.for('pi.extended-display.shell-wrapped');
-      if (!marked[key]) { input.command = shellCommand(input.command); marked[key] = true; }
+      if (!marked[key]) {
+        const broker = await getSystem();
+        input.command = shellCommand(input.command, broker.configPath); marked[key] = true;
+      }
     }
   });
   pi.on('before_agent_start', event => ({ systemPrompt: event.systemPrompt + '\n\nExtended-display-only verification is enforced. Shell subprocesses cannot open local GUI windows or send Apple Events. Use extended_display for supported app/browser launches; windows are placed on a non-main display before showing without focus. If the tool is unavailable in a child, ask the supervisor to launch it. No main-screen fallback, raw app launch, external agent runner, native dialog, or user-app attachment. Use app-scoped CDP only against a returned owned endpoint. Stop owned runs explicitly. Do not disable or bypass this guard.' }));
@@ -89,7 +101,11 @@ export default async function extendedDisplay(pi: ExtensionAPI) {
   pi.on('session_shutdown', async () => {
     ceilingReady = false;
     ceiling?.dispose();
-    await Promise.all([...runs.values()].map(run => stopRun(run)));
+    await Promise.all([
+      ...[...runs.values()].map(run => stopRun(run)),
+      ...(system ? [system.then(broker => broker.close())] : []),
+    ]);
     runs.clear();
+    system = undefined;
   });
 }

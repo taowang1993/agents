@@ -17,7 +17,8 @@ test('real Pi hooks wrap shell calls and apply a child capability ceiling, inclu
   for (const sessionId of ['display-guard-parent-test', 'display-guard-fresh-child-test']) {
     const hooks = new Map(), tools = new Map();
     await extension({ on: (name, handler) => hooks.set(name, handler), registerTool: tool => tools.set(tool.name, tool) });
-    assert.equal(hooks.get('tool_call')({ toolName: 'subagent', input: { agent: 'worker' } }).block, true);
+    try {
+    assert.equal((await hooks.get('tool_call')({ toolName: 'subagent', input: { agent: 'worker' } })).block, true);
     await hooks.get('session_start')({}, { sessionManager: { getSessionId: () => sessionId } });
     const ceiling = api.resolveCurrentSubagentCapabilityCeiling(sessionId);
     assert.ok(ceiling.allowedTools.includes('guarded_bash'));
@@ -25,11 +26,11 @@ test('real Pi hooks wrap shell calls and apply a child capability ceiling, inclu
     assert.ok(!ceiling.allowedTools.includes('mcp'));
     assert.ok(!ceiling.allowedAgents.includes('codex-exec'));
     const input = { command: `printf '%s' "a'b"` };
-    hooks.get('tool_call')({ toolName: 'bash', input });
+    await hooks.get('tool_call')({ toolName: 'bash', input });
     assert.equal(execFileSync('/bin/bash', ['-c', input.command], { encoding: 'utf8' }), "a'b");
     const result = await tools.get('guarded_bash').execute('test', { command: 'printf guarded-child' });
     assert.match(result.content[0].text, /guarded-child/);
-    await hooks.get('session_shutdown')();
+    } finally { await hooks.get('session_shutdown')(); }
     assert.equal(api.resolveCurrentSubagentCapabilityCeiling(sessionId), undefined);
   }
 });

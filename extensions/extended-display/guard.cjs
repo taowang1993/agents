@@ -1,14 +1,13 @@
-const PROFILE = `(version 1)
-(allow default)
-(deny mach-lookup
+const GUI_DENIALS = `(deny mach-lookup
   (global-name-regex #"^com\\.apple\\.windowserver")
   (global-name "com.apple.coreservices.launchservicesd")
   (global-name "com.apple.coreservices.appleevents")
   (global-name "com.apple.appleeventsd"))
 (deny appleevent-send)
 `;
+const PROFILE = `(version 1)\n(allow default)\n${GUI_DENIALS}`;
 const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
-const shellCommand = command => `/usr/bin/sandbox-exec -p ${quote(PROFILE)} /bin/bash -c ${quote(command)}`;
+const shellCommand = (command, systemConfig) => `/usr/bin/sandbox-exec -p ${quote(PROFILE)} /bin/bash -c ${quote(systemConfig ? `export PI_GUARDED_SYSTEM=${quote(systemConfig)}; ${command}` : command)}`;
 const overlaps = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 const rectangle = b => b && ['x', 'y', 'width', 'height'].every(k => Number.isFinite(b[k])) && b.width > 0 && b.height > 0;
 
@@ -160,4 +159,4 @@ function toolBlockReason(toolName, input) {
   if (name === 'mcp' && !input.tool && !input.connect && !input.url && !input.server && (!input.action || input.action === 'ui-messages')) return null;
   return `Extended-display guard: ${name} is not a guarded local GUI execution path. Use extended_display for visible app/browser verification; do not bypass this guard.`;
 }
-module.exports = { PROFILE, chooseDisplay, fitBounds, installWindowGuard, shellCommand, toolBlockReason, registerEntrySchemes };
+module.exports = { PROFILE, GUI_DENIALS, chooseDisplay, fitBounds, installWindowGuard, shellCommand, toolBlockReason, registerEntrySchemes };

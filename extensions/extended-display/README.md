@@ -28,10 +28,41 @@ If the application needs a standard custom protocol before Electron is ready, pl
 
 `inspect` needs the same executable and reads display facts without opening a window. Optional `displayId` pins a non-primary display; without it, the lowest eligible ID is selected deterministically. `status` and `stop` require the returned launch `id`. All physical window bounds fit the selected work area; larger screenshot viewports must use CDP emulation, not a window straddling the main display.
 
+## Restricted System Checks
+
+macOS rejects nested Seatbelt sandboxes and prevents some system utilities (including `/bin/ps`) from launching inside the shell sandbox. Removing the GUI guard is not the fix.
+
+Shell calls now receive `PI_GUARDED_SYSTEM`, the path to a private, per-session capability file. Opt-in Host/test helpers can read it and make authenticated requests over its Unix socket. The capability is created lazily outside the shell sandbox and revoked on session shutdown/reload. It is never an unrestricted shell endpoint:
+
+- `{action: 'processes'}` executes only `/bin/ps -Aeww -o pid=,ppid=,pgid=,command=`. No caller-selected executable, arguments, or environment.
+- `{action: 'sandbox', policy, executable, args, cwd, env, timeoutMs, maxBuffer}` starts one Seatbelt sandbox with the requested restrictions **plus the unconditional GUI/Apple Event denials**. The policy must begin with `(version 1)(deny default)` and use the small declarative preview grammar; imports, Scheme code, arbitrary operations/filters, and `allow default` are rejected. Unsupported policies fail rather than run without confinement.
+- Caller environment is applied through `/usr/bin/env` only **after** Seatbelt is active, preventing loader variables from injecting code into the unsandboxed launcher. The capability is not forwarded to the target.
+- Private directory/socket permissions, a random bearer token, strict request validation, four concurrent jobs, 1 MiB requests, at most 8 MiB output, and a five-minute command ceiling bound the endpoint. Disconnect, timeout, failure and shutdown trigger identity-owned process-tree cleanup; unsuccessful cleanup is an error, not proof of success.
+
+TockTeam's `plugins/shared/guarded-system.ts` is an explicit client. It preserves native execution in normal Terminal runs; once a capability is advertised, connection/authentication/validation failures never cause a native fallback. No commands are intercepted or silently skipped. Other programs must explicitly integrate; arbitrary nested sandbox commands still fail as intended.
+
+The broker grants additional **bounded system operations**, not application/window authority. Existing GUI placement, input/focus protection, tool ceilings, and shell restrictions remain unchanged. Its process snapshot includes command/environment data needed by existing cleanup checks; do not publish raw snapshots or the capability token.
+
 ## Checks
+
+Unit, protocol and hook checks work inside Pi:
+
+```sh
+node --test ~/.agents/extensions/extended-display/guard.test.cjs ~/.agents/extensions/extended-display/system.test.cjs ~/.agents/extensions/extended-display/hooks.test.cjs
+```
+
+After `/reload`, run the real broker checks (process inspection, filesystem/network/WindowServer denial, exit status, timeout/output bounds and descendant cleanup):
+
+```sh
+node --test ~/.agents/extensions/extended-display/system-native.test.cjs
+```
+
+The native broker test also runs from normal Terminal, where it creates its own private broker. The older integration tests intentionally launch shell sandboxes themselves and require normal Terminal rather than nesting that launch inside Pi's shell guard. From Terminal, the complete suite is:
 
 ```sh
 node --test ~/.agents/extensions/extended-display/*.test.cjs
 ```
+
+The TypeScript entry refreshes its private CommonJS helper cache on reload. No extension process is started merely by loading the factory. Existing running sessions/children retain their old runtime until independently reloaded or restarted.
 
 Runtime proof on this Mac: main display ID 1; Sidecar ID 10, work area `(1512, 30, 1366, 994)`. A verification window was shown at `(1512, 30, 1366, 949)` with `focused: false`; root and all recorded descendants stopped. Direct WindowServer Mach lookup returned `0`; sandboxed direct and nested Node lookups returned denial `1100`. These are placement/OS-boundary checks, not a claim that every target application is compatible.
