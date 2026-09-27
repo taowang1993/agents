@@ -74,6 +74,7 @@ test('blocks unguarded GUI tools, but preserves inspection, normal tools and man
   assert.equal(toolBlockReason('mcp', { search: 'docs' }), null);
   assert.equal(toolBlockReason('bash', { command: 'node test.cjs' }), null);
   assert.equal(toolBlockReason('read', {}), null);
+  assert.equal(toolBlockReason('subagents_enable', {}), null);
   assert.equal(toolBlockReason('subagent', { action: 'status' }), null);
   assert.match(toolBlockReason('subagent', { agent: 'codex-exec' }), /native/i);
   assert.match(shellCommand('printf "hello"'), /sandbox-exec/);

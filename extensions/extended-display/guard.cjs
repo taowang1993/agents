@@ -146,7 +146,7 @@ function installWindowGuard(electron, { displayId, stop, record = () => {} }) {
 }
 
 const SAFE_TOOLS = new Set(['read', 'write', 'edit', 'bash', 'guarded_bash', 'grep', 'find', 'ls', 'extended_display',
-  'ask_user', 'intercom', 'subagent_supervisor', 'bg_wait', 'compact_checkpoint', 'goal_wait', 'goal_complete', 'goal_blocked',
+  'ask_user', 'intercom', 'subagents_enable', 'subagent_supervisor', 'bg_wait', 'compact_checkpoint', 'goal_wait', 'goal_complete', 'goal_blocked',
   'web_search', 'fetch_content', 'get_search_content', 'source_check', 'contact_supervisor']);
 function toolBlockReason(toolName, input) {
   const name = toolName.split('.').at(-1);
