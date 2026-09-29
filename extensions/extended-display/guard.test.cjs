@@ -84,7 +84,7 @@ test('creates hidden, places before showing, never focuses, constrains subsequen
   class Window extends EventEmitter {
     constructor(options) { super(); this.bounds = options; this.visible = false; this.dead = false; windows.push(this); calls.push(['construct', options]); }
     setBounds(b) { this.bounds = b; calls.push(['bounds', b]); }
-    getBounds() { return this.bounds; }
+    getBounds() { const { x, y, width, height } = this.bounds; return { x, y, width, height }; }
     showInactive() { this.visible = true; calls.push(['show', this.bounds]); }
     show() { throw Error('Must not focus'); }
     focus() { throw Error('Must not focus'); }
@@ -110,9 +110,19 @@ test('creates hidden, places before showing, never focuses, constrains subsequen
   assert.equal(win.getBounds().y, 25);
   win.setSize(640, 480);
   assert.deepEqual(win.getBounds(), side.workArea, 'Main verification windows keep filling the extended display');
+  const panel = new electron.BrowserWindow({ type: 'panel', width: 750, height: 475,
+    resizable: false, maximizable: false, fullscreenable: false, show: false });
+  const centered = { x: -1058, y: 287, width: 750, height: 475 };
+  assert.deepEqual(panel.getBounds(), centered, 'Fixed utility panels retain their intended size on the side display');
+  panel.show(); panel.setBounds({ x: 0, y: 0, width: 1366, height: 999 });
+  assert.deepEqual(panel.getBounds(), centered, 'Panels cannot move to the main display or grow to full-screen');
+  assert.equal(panel.visible, true);
+  const fixedMain = new electron.BrowserWindow({ width: 750, height: 475,
+    resizable: false, maximizable: false, fullscreenable: false, show: false });
+  assert.deepEqual(fixedMain.getBounds(), side.workArea, 'A non-panel main window still fills the side display');
   const dialog = new electron.BrowserWindow({ parent: win, width: 400, height: 300, show: false });
   assert.equal(dialog.getBounds().width, 400, 'Owned child dialogs retain their requested size');
   assert.equal(dialog.getBounds().height, 300);
   screen.getAllDisplays = () => [primary]; screen.emit('display-removed');
-  assert.equal(win.dead, true); assert.equal(stopped, true);
+  assert.equal(win.dead, true); assert.equal(panel.dead, true); assert.equal(stopped, true);
 });

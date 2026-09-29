@@ -77,8 +77,20 @@ function installWindowGuard(electron, { displayId, stop, record = () => {} }) {
     const Wrapped = new Proxy(Original, {
       construct(Target, args) {
         const options = args[0] ?? {};
-        // Main verification windows fill the selected display; child dialogs stay bounded.
-        const windowBounds = b => constrain(options.parent ? b : current().workArea);
+        // Main windows fill the side display; fixed utility panels keep their compact size.
+        const fixedPanel = !options.parent && options.type === 'panel'
+          && options.resizable === false && options.maximizable === false && options.fullscreenable === false
+          && Number.isFinite(options.width) && options.width >= 1
+          && Number.isFinite(options.height) && options.height >= 1;
+        const windowBounds = b => {
+          if (options.parent) return constrain(b);
+          const area = current().workArea;
+          if (!fixedPanel) return constrain(area);
+          const width = Math.min(Math.round(options.width), area.width);
+          const height = Math.min(Math.round(options.height), area.height);
+          return constrain({ x: area.x + Math.floor((area.width - width) / 2),
+            y: area.y + Math.floor((area.height - height) / 2), width, height });
+        };
         const bounds = windowBounds(Object.fromEntries(['x', 'y', 'width', 'height'].filter(k => options[k] !== undefined).map(k => [k, options[k]])));
         const win = new Target({ ...options, ...bounds, show: false, focusable: false, fullscreen: false,
           fullscreenable: false, maximizable: false, movable: false, resizable: false,
