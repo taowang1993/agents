@@ -220,6 +220,12 @@ Ask one focused question at a time when intent, constraints, or the code seam is
 
 Unused-code analysis for JavaScript/TypeScript projects — unused files, dependencies, exports, types.
 
+### linear-cli
+
+Manage Linear issues and projects from the command line, with dedicated commands and a raw GraphQL fallback.
+
+Origin: https://github.com/schpet/linear-cli/tree/main/skills/linear-cli
+
 ### maestro
 
 E2E UI testing for iOS, Android, Flutter, React Native, and Web with Maestro flows.
