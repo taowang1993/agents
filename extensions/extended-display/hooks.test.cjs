@@ -14,6 +14,10 @@ test('shell hooks retain Seatbelt and attach only a private session capability, 
   await extension({ on: (name, handler) => hooks.set(name, handler), registerTool: tool => tools.set(tool.name, tool) });
   let configPath;
   try {
+    const launcher = tools.get('extended_display');
+    assert.equal(launcher.parameters.properties.vault.type, 'string');
+    assert.match(launcher.parameters.properties.entry.description, /Obsidian\.app/u);
+    await assert.rejects(launcher.execute('native-executable-rejected', { action: 'launch', executable: '/bin/sh' }), /generic Electron runtime/u);
     const input = { command: 'printf safely' };
     await hooks.get('tool_call')({ toolName: 'bash', input });
     assert.ok(input.command.startsWith('/usr/bin/sandbox-exec -p '));

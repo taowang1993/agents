@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 const require = createRequire(import.meta.url);
 // Pi reloads this TS entry; native createRequire helpers otherwise stay cached.
-for (const file of ['./guard.cjs', './runner.cjs', './system.cjs']) delete require.cache[require.resolve(file)];
+for (const file of ['./guard.cjs', './runner.cjs', './system.cjs', './obsidian.cjs']) delete require.cache[require.resolve(file)];
 const { shellCommand, toolBlockReason } = require('./guard.cjs');
 const { startRun, stopRun } = require('./runner.cjs');
 const { startSystemBroker } = require('./system.cjs');
@@ -51,11 +51,12 @@ export default async function extendedDisplay(pi: ExtensionAPI) {
   pi.registerTool({
     name: 'extended_display',
     label: 'Extended Display',
-    description: 'Inspect, launch, inspect status, or stop an isolated macOS Electron/Chromium verification instance on an extended display only. Requires a generic Electron.app executable. Optional entry is an Electron main module; omit it for a browser window at url. Never uses a user profile. Returns owned loopback CDP endpoint and placement evidence. Stops after 10 minutes or session shutdown. Unsupported apps must not be launched through another path.',
+    description: 'Inspect, launch, inspect status, or stop an isolated macOS Electron/Chromium or installed Obsidian verification instance on an extended display only. Requires a generic Electron.app executable, never a native app executable. For Obsidian, set entry to Obsidian.app/Contents/Resources/app.asar; optional vault is a fixture copied into an isolated vault without its settings/plugins. Otherwise entry is an Electron main module; omit it for a browser window at url. Never uses a user profile. Returns owned loopback CDP endpoint and placement evidence. Stops after 10 minutes or session shutdown. Unsupported apps must not be launched through another path.',
     parameters: Type.Object({
       action: Type.Union([Type.Literal('inspect'), Type.Literal('launch'), Type.Literal('status'), Type.Literal('stop')]),
       executable: Type.Optional(Type.String({ description: 'Absolute generic Electron.app/Contents/MacOS/Electron path.' })),
-      entry: Type.Optional(Type.String({ description: 'Absolute Electron main module, loaded after the guard.' })),
+      entry: Type.Optional(Type.String({ description: 'Absolute Electron main module or installed Obsidian.app/Contents/Resources/app.asar, loaded after the guard.' })),
+      vault: Type.Optional(Type.String({ description: 'Obsidian-only absolute fixture directory; copied into the owned vault, never opened in place. Settings/plugins and symbolic links are not imported.' })),
       url: Type.Optional(Type.String()),
       displayId: Type.Optional(Type.Integer()),
       id: Type.Optional(Type.String()),
@@ -76,6 +77,7 @@ export default async function extendedDisplay(pi: ExtensionAPI) {
         return { content: [{ type: 'text', text: JSON.stringify({ ...state, cleanup }) }], details: { ...state, cleanup } };
       }
       const result = { id: run.id, rootPid: run.child.pid, display: state.display,
+        ...(state.adapter ? { adapter: state.adapter } : {}),
         cdp: `http://127.0.0.1:${state.port}`, artifacts: run.root, expiresInSeconds: 600 };
       return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result };
     },

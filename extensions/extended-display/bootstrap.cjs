@@ -21,23 +21,28 @@ Module.registerHooks({
 });
 const { writeFileSync, renameSync } = require('node:fs');
 const path = require('node:path');
-const { installWindowGuard, registerEntrySchemes, PROFILE } = require('./guard.cjs');
-const childProcess = require('node:child_process');
-const { syncBuiltinESMExports } = require('node:module');
+const { installWindowGuard, registerEntrySchemes } = require('./guard.cjs');
+const { isObsidianEntry, prepareObsidian } = require('./obsidian.cjs');
+const { installSubprocessGuard } = require('./subprocess.cjs');
 const config = JSON.parse(process.env.PI_EXTENDED_DISPLAY_CONFIG);
 delete process.env.PI_EXTENDED_DISPLAY_CONFIG;
+const obsidian = isObsidianEntry(config.entry);
 const events = [];
 function report(update) {
-  if (update) events.push(update);
+  if (update) {
+    events.push(update);
+    if (obsidian && update.visible) state.ready = true;
+  }
   const record = { pid: process.pid, events: events.slice(-100), ...state };
   writeFileSync(config.report + '.tmp', JSON.stringify(record));
   renameSync(config.report + '.tmp', config.report);
 }
 let state = { ready: false };
 function stop(error) { state.error = String(error); report(); app.exit(1); }
-process.on('uncaughtException', stop);
+// Obsidian replaces uncaughtException listeners; the monitor still fails closed.
+process.on('uncaughtExceptionMonitor', stop);
 process.on('unhandledRejection', stop);
-registerEntrySchemes(electron, config.entry);
+registerEntrySchemes(electron, config.entry, obsidian ? ['app'] : undefined);
 app.setPath('appData', config.root);
 app.setPath('userData', path.join(config.root, 'user-data'));
 app.setPath('sessionData', path.join(config.root, 'user-data'));
@@ -48,22 +53,16 @@ app.on('window-all-closed', () => app.quit());
 
 // Target app Node subprocesses inherit a no-GUI sandbox; Electron's own native
 // renderer/GPU helpers remain owned by Electron. No second unguarded app launch.
-for (const method of ['spawn', 'spawnSync', 'execFile', 'execFileSync']) {
-  const original = childProcess[method].bind(childProcess);
-  childProcess[method] = (file, args, ...rest) => {
-    if (!Array.isArray(args)) { if (args !== undefined) rest.unshift(args); args = []; }
-    return original('/usr/bin/sandbox-exec', ['-p', PROFILE, file, ...args], ...rest);
-  };
-}
-for (const method of ['exec', 'execSync', 'fork']) childProcess[method] = () => { throw new Error('Unmanaged subprocess launch disabled in GUI verification; use spawn/execFile.'); };
-syncBuiltinESMExports();
+installSubprocessGuard(require('node:child_process'), obsidian ? require('node:worker_threads') : undefined);
 app.whenReady().then(() => {
-  const guard = installWindowGuard(electron, { displayId: config.displayId, stop, record: report });
-  state = { ready: true, display: guard.display, port: config.port };
+  const guard = installWindowGuard(electron, { displayId: config.displayId, stop, record: report,
+    rendererPreload: obsidian ? path.join(__dirname, 'obsidian-preload.cjs') : undefined });
+  state = { ready: !obsidian || config.inspect, display: guard.display, port: config.port };
+  if (!config.inspect && obsidian) state.adapter = prepareObsidian(electron, config);
   report();
   if (config.inspect) { app.quit(); return; }
   if (config.entry) {
-    app.setAppPath(path.dirname(config.entry));
+    if (!obsidian) app.setAppPath(path.dirname(config.entry));
     require(config.entry);
   } else {
     const window = new electron.BrowserWindow({ width: 1512, height: 949, show: false,

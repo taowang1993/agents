@@ -2,6 +2,7 @@ const { spawn, execFileSync } = require('node:child_process');
 const { mkdtempSync, mkdirSync, readFileSync, openSync, closeSync, realpathSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, basename } = require('node:path');
+const { isObsidianEntry } = require('./obsidian.cjs');
 const net = require('node:net');
 const { randomUUID } = require('node:crypto');
 
@@ -44,6 +45,7 @@ async function startRun(input, signal) {
   if (input.entry && input.url) throw new Error('Choose an Electron entry or browser URL, not both.');
   if (input.url && !/^https?:\/\//.test(input.url) && input.url !== 'about:blank') throw new Error('Only http(s) or about:blank browser URLs are allowed.');
   const entry = input.entry ? realpathSync(input.entry) : undefined;
+  if (input.vault && !isObsidianEntry(entry)) throw new Error('A vault fixture is supported only with the Obsidian archive entry.');
   const root = mkdtempSync(join(tmpdir(), 'pi-extended-display-'));
   mkdirSync(join(root, 'user-data'));
   const server = net.createServer();
@@ -51,11 +53,11 @@ async function startRun(input, signal) {
   const port = server.address().port;
   await new Promise(resolve => server.close(resolve));
   const report = join(root, 'placement.json');
-  const config = { root, report, port, entry, url: input.url, displayId: input.displayId, inspect: input.inspect };
+  const config = { root, report, port, entry, vault: input.vault, url: input.url, displayId: input.displayId, inspect: input.inspect };
   const log = openSync(join(root, 'electron.log'), 'a', 0o600);
   const env = { ...process.env, PI_EXTENDED_DISPLAY_CONFIG: JSON.stringify(config) };
   delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
-  const child = spawn(executable, ['--use-mock-keychain', join(__dirname, 'bootstrap.cjs')], { detached: true, cwd: root, stdio: ['ignore', log, log], env });
+  const child = spawn(executable, ['--use-mock-keychain', `--user-data-dir=${join(root, 'user-data')}`, join(__dirname, 'bootstrap.cjs')], { detached: true, cwd: root, stdio: ['ignore', log, log], env });
   closeSync(log);
   const run = { id: randomUUID(), child, root, report, owned: new Map() };
   let spawnError;
