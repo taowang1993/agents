@@ -42,8 +42,7 @@ test('replays only an already registered entry scheme when target code runs afte
     calls.push(schemes);
   } } };
   try {
-    writeFileSync(entry + '.protocols.json', JSON.stringify(['app']));
-    registerEntrySchemes(electron, entry);
+    registerEntrySchemes(electron, entry, ['app']);
     ready = true;
     assert.doesNotThrow(() => electron.protocol.registerSchemesAsPrivileged(appScheme));
     assert.equal(calls.length, 1, 'the late call must not reach Electron');
@@ -79,6 +78,49 @@ test('blocks unguarded GUI tools, but preserves inspection, normal tools and man
   assert.match(toolBlockReason('subagent', { agent: 'codex-exec' }), /native/i);
   assert.match(shellCommand('printf "hello"'), /sandbox-exec/);
 });
+test('app code cannot replace permission denials or change system registration and recent documents', () => {
+  const requests = [], checks = [], devices = [], failures = [];
+  const session = {
+    setPermissionRequestHandler: handler => requests.push(handler),
+    setPermissionCheckHandler: handler => checks.push(handler),
+    setDevicePermissionHandler: handler => devices.push(handler),
+  };
+  const app = Object.assign(new EventEmitter(), { focus() {}, dock: { hide() {} },
+    setAsDefaultProtocolClient() { throw Error('Changed macOS registration'); },
+    removeAsDefaultProtocolClient() { throw Error('Changed macOS registration'); },
+    addRecentDocument() { throw Error('Changed user recent files'); },
+    clearRecentDocuments() { throw Error('Changed user recent files'); },
+    relaunch() { throw Error('Unguarded relaunch'); },
+  });
+  const screen = Object.assign(new EventEmitter(), { getAllDisplays: () => [primary, side], getPrimaryDisplay: () => primary });
+  installWindowGuard({ app, screen, session: { defaultSession: session } }, { stop: error => failures.push(error), rendererPreload: '/owned/preload.cjs' });
+  session.setPermissionRequestHandler((_wc, _permission, callback) => callback(true));
+  session.setPermissionCheckHandler(() => true);
+  session.setDevicePermissionHandler(() => true);
+  let granted;
+  requests.at(-1)(null, 'media', value => { granted = value; });
+  assert.equal(granted, false);
+  assert.equal(checks.at(-1)(), false);
+  assert.equal(devices.at(-1)(), false);
+  assert.equal(app.setAsDefaultProtocolClient('obsidian'), false);
+  assert.equal(app.removeAsDefaultProtocolClient('obsidian'), false);
+  assert.doesNotThrow(() => app.addRecentDocument('/user/vault'));
+  assert.doesNotThrow(() => app.clearRecentDocuments());
+  assert.throws(() => app.relaunch(), /guarded app-scoped/i);
+  const other = { ...session, setPermissionRequestHandler: handler => requests.push(handler), setPermissionCheckHandler: handler => checks.push(handler), setDevicePermissionHandler: handler => devices.push(handler) };
+  app.emit('session-created', other);
+  other.setPermissionCheckHandler(() => true);
+  assert.equal(checks.at(-1)(), false);
+  const opens = [];
+  const contents = Object.assign(new EventEmitter(), { session, setWindowOpenHandler: handler => opens.push(handler) });
+  app.emit('web-contents-created', null, contents);
+  contents.setWindowOpenHandler(() => ({ action: 'allow' }));
+  assert.deepEqual(opens.at(-1)(), { action: 'deny' });
+  assert.throws(() => contents.toggleDevTools(), /guarded app-scoped/i);
+  contents.emit('preload-error', null, '/owned/preload.cjs', new Error('Preload failed'));
+  assert.equal(failures[0].message, 'Preload failed', 'do not continue with unguarded renderer Node');
+});
+
 test('creates hidden, places before showing, never focuses, constrains subsequent moves and exits on display loss', () => {
   const calls = []; const windows = [];
   class Window extends EventEmitter {
@@ -96,8 +138,12 @@ test('creates hidden, places before showing, never focuses, constrains subsequen
   const screen = Object.assign(new EventEmitter(), { getAllDisplays: () => [primary, side], getPrimaryDisplay: () => primary });
   const electron = { BrowserWindow: Window, BaseWindow: Window, screen, app: { focus() {}, dock: { hide() {} } }, shell: {}, dialog: {} };
   let stopped = false;
-  installWindowGuard(electron, { stop: () => { stopped = true; } });
-  const win = new electron.BrowserWindow({ x: 40, y: 40, width: 1512, height: 949 });
+  installWindowGuard(electron, { stop: () => { stopped = true; }, rendererPreload: '/owned/obsidian-preload.cjs' });
+  const guardedPreferences = { contextIsolation: false, nodeIntegration: true, nodeIntegrationInWorker: true, nodeIntegrationInSubFrames: true };
+  for (const preferences of [undefined, { contextIsolation: true, nodeIntegration: true }, { ...guardedPreferences, preload: '/other/preload.cjs' }]) {
+    assert.throws(() => new electron.BrowserWindow({ webPreferences: preferences }), /unsupported Obsidian renderer/i);
+  }
+  const win = new electron.BaseWindow({ x: 40, y: 40, width: 1512, height: 949 });
   assert.equal(calls[0][1].show, false);
   assert.equal(calls[0][1].focusable, false);
   assert.equal(calls[0][1].x, -1366);
@@ -111,16 +157,19 @@ test('creates hidden, places before showing, never focuses, constrains subsequen
   win.setSize(640, 480);
   assert.deepEqual(win.getBounds(), side.workArea, 'Main verification windows keep filling the extended display');
   const panel = new electron.BrowserWindow({ type: 'panel', width: 750, height: 475,
-    resizable: false, maximizable: false, fullscreenable: false, show: false });
+    resizable: false, maximizable: false, fullscreenable: false, show: false, webPreferences: guardedPreferences });
+  assert.equal(calls.find(call => call[0] === 'construct' && call[1].type === 'panel')[1].webPreferences.preload, '/owned/obsidian-preload.cjs');
+  assert.equal(panel.bounds.webPreferences.nodeIntegrationInWorker, false);
+  assert.equal(panel.bounds.webPreferences.nodeIntegrationInSubFrames, false);
   const centered = { x: -1058, y: 287, width: 750, height: 475 };
   assert.deepEqual(panel.getBounds(), centered, 'Fixed utility panels retain their intended size on the side display');
   panel.show(); panel.setBounds({ x: 0, y: 0, width: 1366, height: 999 });
   assert.deepEqual(panel.getBounds(), centered, 'Panels cannot move to the main display or grow to full-screen');
   assert.equal(panel.visible, true);
   const fixedMain = new electron.BrowserWindow({ width: 750, height: 475,
-    resizable: false, maximizable: false, fullscreenable: false, show: false });
+    resizable: false, maximizable: false, fullscreenable: false, show: false, webPreferences: guardedPreferences });
   assert.deepEqual(fixedMain.getBounds(), side.workArea, 'A non-panel main window still fills the side display');
-  const dialog = new electron.BrowserWindow({ parent: win, width: 400, height: 300, show: false });
+  const dialog = new electron.BrowserWindow({ parent: win, width: 400, height: 300, show: false, webPreferences: guardedPreferences });
   assert.equal(dialog.getBounds().width, 400, 'Owned child dialogs retain their requested size');
   assert.equal(dialog.getBounds().height, 300);
   screen.getAllDisplays = () => [primary]; screen.emit('display-removed');

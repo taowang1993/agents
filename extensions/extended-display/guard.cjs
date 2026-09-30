@@ -13,13 +13,15 @@ const rectangle = b => b && ['x', 'y', 'width', 'height'].every(k => Number.isFi
 
 // Electron requires standard custom schemes before ready; target code still loads
 // only after display validation. The sidecar is data, never an early code hook.
-function registerEntrySchemes(electron, entry) {
-  if (!entry) return;
-  const { readFileSync } = require('node:fs');
-  let text;
-  try { text = readFileSync(entry + '.protocols.json', 'utf8'); }
-  catch (error) { if (error.code === 'ENOENT') return; throw error; }
-  const names = JSON.parse(text);
+function registerEntrySchemes(electron, entry, names) {
+  if (names === undefined) {
+    if (!entry) return;
+    const { readFileSync } = require('node:fs');
+    let text;
+    try { text = readFileSync(entry + '.protocols.json', 'utf8'); }
+    catch (error) { if (error.code === 'ENOENT') return; throw error; }
+    names = JSON.parse(text);
+  }
   const reserved = new Set(['http', 'https', 'file', 'data', 'javascript', 'about', 'blob', 'chrome', 'devtools', 'ws', 'wss']);
   if (!Array.isArray(names) || names.length > 8 || new Set(names).size !== names.length
     || names.some(name => typeof name !== 'string' || !/^[a-z][a-z0-9+.-]{1,31}$/.test(name) || reserved.has(name))) {
@@ -54,7 +56,7 @@ function fitBounds(input, display) {
     y: Math.round(Math.max(area.y, Math.min(b.y, area.y + area.height - height))), width, height };
 }
 
-function installWindowGuard(electron, { displayId, stop, record = () => {} }) {
+function installWindowGuard(electron, { displayId, stop, record = () => {}, rendererPreload }) {
   const { app, screen } = electron;
   const chosen = chooseDisplay(screen.getAllDisplays(), screen.getPrimaryDisplay(), displayId);
   const windows = new Set();
@@ -77,6 +79,10 @@ function installWindowGuard(electron, { displayId, stop, record = () => {} }) {
     const Wrapped = new Proxy(Original, {
       construct(Target, args) {
         const options = args[0] ?? {};
+        const preload = rendererPreload && key === 'BrowserWindow';
+        if (preload && (options.webPreferences?.preload || options.webPreferences?.contextIsolation !== false || options.webPreferences?.nodeIntegration !== true)) {
+          throw new Error('Unsupported Obsidian renderer configuration; cannot install its Node GUI guard.');
+        }
         // Main windows fill the side display; fixed utility panels keep their compact size.
         const fixedPanel = !options.parent && options.type === 'panel'
           && options.resizable === false && options.maximizable === false && options.fullscreenable === false
@@ -95,7 +101,8 @@ function installWindowGuard(electron, { displayId, stop, record = () => {} }) {
         const win = new Target({ ...options, ...bounds, show: false, focusable: false, fullscreen: false,
           fullscreenable: false, maximizable: false, movable: false, resizable: false,
           minWidth: 1, minHeight: 1, maxWidth: current().workArea.width, maxHeight: current().workArea.height,
-          webPreferences: { ...options.webPreferences, disableDialogs: true } });
+          webPreferences: { ...options.webPreferences, disableDialogs: true,
+            ...(preload ? { preload: rendererPreload, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false } : {}) } });
         windows.add(win);
         const setBounds = win.setBounds.bind(win), showInactive = win.showInactive.bind(win);
         const place = b => { const fitted = windowBounds(b); setBounds(fitted, false); return fitted; };
@@ -131,7 +138,11 @@ function installWindowGuard(electron, { displayId, stop, record = () => {} }) {
   app.setActivationPolicy?.('accessory');
   // These can create unmanaged system/browser windows on the main screen.
   const deny = () => { throw new Error('Use a guarded app-scoped operation; native dialogs/external launches are disabled during verification.'); };
-  for (const key of ['openExternal', 'openPath', 'showItemInFolder']) if (electron.shell) electron.shell[key] = deny;
+  for (const key of ['relaunch', 'showAboutPanel', 'setLoginItemSettings']) app[key] = deny;
+  for (const key of ['setAsDefaultProtocolClient', 'removeAsDefaultProtocolClient']) app[key] = () => false;
+  for (const key of ['addRecentDocument', 'clearRecentDocuments']) app[key] = () => {};
+  for (const key of ['openExternal', 'openPath', 'showItemInFolder', 'trashItem']) if (electron.shell) electron.shell[key] = deny;
+  if (electron.utilityProcess) electron.utilityProcess.fork = deny;
   for (const key of Object.keys(electron.dialog ?? {})) if (key.startsWith('show')) electron.dialog[key] = deny;
   if (electron.Menu) {
     electron.Menu.setApplicationMenu(null);
@@ -139,14 +150,30 @@ function installWindowGuard(electron, { displayId, stop, record = () => {} }) {
     electron.Menu.prototype.popup = deny;
   }
   if (electron.systemPreferences) electron.systemPreferences.askForMediaAccess = deny;
+  const sessions = new WeakSet();
+  const guardSession = session => {
+    if (!session || sessions.has(session)) return;
+    sessions.add(session);
+    for (const [method, handler] of [
+      ['setPermissionRequestHandler', (_wc, _permission, callback) => callback(false)],
+      ['setPermissionCheckHandler', () => false], ['setDevicePermissionHandler', () => false],
+    ]) {
+      if (!session[method]) continue;
+      const setHandler = session[method].bind(session);
+      session[method] = () => setHandler(handler);
+      session[method]();
+    }
+  };
+  guardSession(electron.session?.defaultSession);
+  app.on?.('session-created', guardSession);
   app.on?.('web-contents-created', (_event, contents) => {
     const setHandler = contents.setWindowOpenHandler.bind(contents);
     setHandler(() => ({ action: 'deny' }));
     contents.setWindowOpenHandler = () => setHandler(() => ({ action: 'deny' }));
-    contents.openDevTools = deny;
+    contents.openDevTools = contents.toggleDevTools = deny;
     contents.inspectElement = deny;
-    contents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-    contents.session.setPermissionCheckHandler(() => false);
+    if (rendererPreload) contents.on('preload-error', (_event, _path, error) => fail(error));
+    guardSession(contents.session);
   });
   if (electron.Notification) Object.defineProperty(electron, 'Notification', { configurable: true, value: class { constructor() { deny(); } } });
   const topology = () => {
