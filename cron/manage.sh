@@ -76,14 +76,15 @@ def run_capture(cmd: list[str]) -> subprocess.CompletedProcess[str]:
 
 
 def loaded_labels() -> dict[str, tuple[str, str]]:
-    proc = run_capture(["launchctl", "list"])
     labels: dict[str, tuple[str, str]] = {}
-    if proc.returncode != 0:
-        return labels
-    for line in proc.stdout.splitlines()[1:]:
-        parts = line.split("\t")
-        if len(parts) >= 3:
-            labels[parts[2]] = (parts[0], parts[1])
+    for job in jobs():
+        label = job["label"]
+        proc = run_capture(["launchctl", "print", f"{USER_DOMAIN}/{label}"])
+        if proc.returncode != 0:
+            continue
+        pid = re.search(r"^\s+pid = (\d+)\s*$", proc.stdout, re.MULTILINE)
+        status = re.search(r"^\s+last exit code = (-?\d+)\s*$", proc.stdout, re.MULTILINE)
+        labels[label] = (pid.group(1) if pid else "-", status.group(1) if status else "-")
     return labels
 
 
@@ -92,8 +93,8 @@ def disabled_labels() -> dict[str, bool]:
     if proc.returncode != 0:
         return {}
     return {
-        match.group(1): match.group(2) == "true"
-        for match in re.finditer(r'"([^"]+)"\s*=>\s*(true|false)', proc.stdout)
+        match.group(1): match.group(2) in {"true", "disabled"}
+        for match in re.finditer(r'"([^"]+)"\s*=>\s*(true|false|enabled|disabled)', proc.stdout)
     }
 
 

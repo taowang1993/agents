@@ -7,8 +7,7 @@ mkdir -p "$(dirname "$LOG")"
 exec >>"$LOG" 2>&1
 echo "=== $(date) ==="
 
-# launchd runs with a minimal PATH, so include user-installed CLI locations.
-export PATH="$HOME/Library/pnpm:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+. "$(dirname "${BASH_SOURCE[0]}")/../env.sh"
 
 BREW_BIN="$(command -v brew || true)"
 PNPM_BIN="$(command -v pnpm || true)"
@@ -18,11 +17,12 @@ known=$(sed -n '/^## CLI Tools/,/^## Launch Agents/p' "$AGENTS_MD" \
 is_known() { echo "$known" | grep -qxF "$1"; }
 
 added=0
+status=0
 
 # ── Upgrade all packages ────────────────────────────────────────────
 echo "Upgrading brew..."
 if [ -n "$BREW_BIN" ]; then
-    "$BREW_BIN" upgrade --formula 2>&1 || true
+    "$BREW_BIN" upgrade --formula 2>&1 || status=1
 else
     echo "brew not found; skipping."
 fi
@@ -31,7 +31,7 @@ echo "Upgrading pnpm globals..."
 if [ -n "$PNPM_BIN" ]; then
     # --latest is required for 0.x packages like @openai/codex; plain update
     # respects ^0.x ranges and can leave newer minor releases untouched.
-    "$PNPM_BIN" update -g --latest 2>&1 || true
+    "$PNPM_BIN" update -g --latest 2>&1 || status=1
 else
     echo "pnpm not found; skipping."
 fi
@@ -113,3 +113,4 @@ fi
 
 echo "Done. Added $added new tool(s)."
 echo ""
+exit "$status"
