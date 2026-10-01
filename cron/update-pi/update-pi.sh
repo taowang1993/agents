@@ -10,6 +10,7 @@ echo "=== $(date) ==="
 cd "$HOME"
 
 pi update
+hash -r # A pnpm self-update can move the executable into its bin directory.
 pi update --extensions
 
 echo "Done. Pi $(pi --version) and its extensions updated."

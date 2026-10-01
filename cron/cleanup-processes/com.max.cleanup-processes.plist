@@ -7,14 +7,14 @@
 	<key>ProgramArguments</key>
 	<array>
 		<string>/bin/bash</string>
-		<string>/Users/max/.agents/cron/cleanup-processes/cleanup-processes.sh</string>
+		<string>/Users/taowang/.agents/cron/cleanup-processes/cleanup-processes.sh</string>
 	</array>
 	<key>StartInterval</key>
 	<integer>600</integer>
 	<key>StandardOutPath</key>
-	<string>/Users/max/Library/Logs/cleanup-processes.log</string>
+	<string>/Users/taowang/Library/Logs/cleanup-processes.log</string>
 	<key>StandardErrorPath</key>
-	<string>/Users/max/Library/Logs/cleanup-processes.log</string>
+	<string>/Users/taowang/Library/Logs/cleanup-processes.log</string>
 	<key>RunAtLoad</key>
 	<false/>
 </dict>

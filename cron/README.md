@@ -11,6 +11,7 @@ This directory is the source-of-truth workspace for Max's user-created launchd j
 ├── cleanup-processes/
 ├── shutdown-stale-simulators/
 ├── update-packages/
+├── update-pi/
 └── update-repos/
 ```
 
@@ -22,6 +23,7 @@ The canonical plist files live in this directory so they can be versioned with t
 ~/.agents/cron/cleanup-processes/com.max.cleanup-processes.plist
 ~/.agents/cron/shutdown-stale-simulators/com.max.shutdown-stale-simulators.plist
 ~/.agents/cron/update-packages/com.max.update-packages.plist
+~/.agents/cron/update-pi/com.max.update-pi.plist
 ~/.agents/cron/update-repos/com.max.update-repos.plist
 ```
 
@@ -45,5 +47,9 @@ The canonical plist files live in this directory so they can be versioned with t
 
 ## Notes
 
+- `update-pi/` runs `pi update` and `pi update --extensions` daily at 6 AM. General package updates remain weekly on Monday at 6 AM. Sleeping Macs run missed calendar jobs when they wake.
+- Both update scripts source `env.sh` to find pnpm binaries and load NVM when Node is missing from launchd's PATH.
+- After copying this directory to another Mac, update the canonical plists' home-directory paths and recreate the LaunchAgent symlinks before reloading jobs.
+- Run `bash ~/.agents/cron/updates.test.sh` for the updater and launchd-status regression checks.
 - `shutdown-stale-simulators/` shuts down unattended booted iOS simulators after 30 minutes.
 - Use `doctor` after edits to catch missing scripts, broken LaunchAgent symlinks, label mismatches, and executable-bit issues.

@@ -21,6 +21,15 @@
       "logs": ["~/Library/Logs/update-packages.log"]
     },
     {
+      "id": "update-pi",
+      "label": "com.max.update-pi",
+      "group": "update-pi",
+      "description": "Update Pi and its extensions daily.",
+      "script": "update-pi/update-pi.sh",
+      "plist": "update-pi/com.max.update-pi.plist",
+      "logs": ["~/Library/Logs/update-pi.log"]
+    },
+    {
       "id": "update-repos",
       "label": "com.max.update-repos",
       "group": "update-repos",

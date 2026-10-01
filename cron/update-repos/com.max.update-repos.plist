@@ -6,7 +6,7 @@
 	<string>com.max.update-repos</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/Users/max/.agents/cron/update-repos/update-repos.sh</string>
+		<string>/Users/taowang/.agents/cron/update-repos/update-repos.sh</string>
 	</array>
 	<key>StartCalendarInterval</key>
 	<dict>
@@ -16,15 +16,17 @@
 		<integer>0</integer>
 	</dict>
 	<key>StandardOutPath</key>
-	<string>/Users/max/.cron-logs/update-repos.log</string>
+	<string>/Users/taowang/.cron-logs/update-repos.log</string>
 	<key>StandardErrorPath</key>
-	<string>/Users/max/.cron-logs/update-repos.log</string>
+	<string>/Users/taowang/.cron-logs/update-repos.log</string>
 	<key>EnvironmentVariables</key>
 	<dict>
 		<key>PATH</key>
 		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
 		<key>HOME</key>
-		<string>/Users/max</string>
+		<string>/Users/taowang</string>
+		<key>PROJECTS_DIR</key>
+		<string>/Users/taowang/resources</string>
 	</dict>
 	<key>RunAtLoad</key>
 	<false/>

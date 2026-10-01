@@ -375,6 +375,15 @@ Manage jobs with:
 - **Log:** `~/Library/Logs/update-packages.log`
 - **What it does:** Upgrades Homebrew formulae and pnpm global packages. Auto-discovers newly installed CLI tools and appends them to the CLI Tools table in `AGENTS.md`.
 
+### update-pi
+
+- **Label:** `com.max.update-pi`
+- **Schedule:** Daily at 6:00 AM
+- **Script:** `~/.agents/cron/update-pi/update-pi.sh`
+- **Plist:** `~/.agents/cron/update-pi/com.max.update-pi.plist`
+- **Log:** `~/Library/Logs/update-pi.log`
+- **What It Does:** Runs `pi update` followed by `pi update --extensions`. General package updates remain weekly.
+
 ### update-repos
 
 - **Label:** `com.max.update-repos`

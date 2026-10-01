@@ -52,6 +52,21 @@ if FAIL_EXTENSIONS=1 PATH=/usr/bin:/bin /bin/bash "$DIR/update-pi/update-pi.sh";
     exit 1
 fi
 
+# Self-update can create pnpm/bin/pi while the old pnpm/pi path is cached.
+rm "$HOME/Library/pnpm/bin/pi"
+cat >"$HOME/Library/pnpm/pi" <<'SH'
+#!/bin/bash
+if [ "$*" = update ]; then
+    cp "$0" "$HOME/Library/pnpm/bin/pi"
+elif [ "$0" != "$HOME/Library/pnpm/bin/pi" ]; then
+    echo 'The obsolete Pi executable was reused.' >&2
+    exit 1
+fi
+echo test-pi
+SH
+chmod +x "$HOME/Library/pnpm/pi"
+PATH=/usr/bin:/bin /bin/bash "$DIR/update-pi/update-pi.sh"
+
 PATH=/usr/bin:/bin /bin/bash "$DIR/update-packages/update-packages.sh"
 if FAIL_PNPM=1 PATH=/usr/bin:/bin /bin/bash "$DIR/update-packages/update-packages.sh"; then
     echo 'pnpm update failures must produce a nonzero exit.' >&2
