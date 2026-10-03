@@ -112,6 +112,10 @@ Find deepening opportunities in a codebase, informed by the project's `architect
 
 Explain complex concepts with live ASCII art animations in markdown files during tutoring sessions.
 
+### astar
+
+Diagnose and repair Astar on macOS: app signatures and architecture, privileged helper checks, UTUN settings, CLI proxy conflicts, and safe copying between Macs.
+
 ### automation
 
 Create, inspect, and update Codex automation directories for scheduled Codex runs.
