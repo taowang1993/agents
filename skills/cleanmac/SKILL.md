@@ -91,6 +91,7 @@ On 2026-07-07 this workflow removed empty leftovers (`.agentskills`, `.app-store
 
 | Path or Pattern | What It Is | Safe Cleanup |
 |---|---|---|
+| `~/Library/Application Support/* Repair Backups` (e.g., `Astar Repair Backups`) | Original app copies, pre-repair settings, and one-off repair scripts/logs. Astar's original app copy was 264MB on 2026-10-03. | Once the app works, retain one fresh backup of its working settings. Confirm repair jobs have exited and `lsof +D` is empty, then move only the identified stale artifacts to Trash. Do not touch the installed app or live settings. Disk space is recovered only after Trash is emptied. |
 | `/private/var/folders/.../X/com.openai.codex.code_sign_clone` | Codex Desktop code-signing/app bundle clones. Removed 14GB on 2026-06-21. | Quit Codex, confirm `lsof +D` is empty, then `rm -rf` only this folder. |
 | `~/.cache/codex-runtimes` | Codex CLI/runtime cache. Removed 1.5GB on 2026-07-07. | Confirm `lsof +D ~/.cache/codex-runtimes` is empty, then delete the cache directory; Codex recreates or redownloads it. |
 | `~/.cache/*` | XDG-style per-user CLI/tool caches such as opencode, corepack, giget, GitHub CLI, and MCP caches. Removed the remaining 473MB on 2026-07-07 after confirming no open files. | Confirm `lsof +D ~/.cache` is empty, then delete children of `~/.cache`, not the parent; tools recreate caches and may redownload package-manager shims. |
