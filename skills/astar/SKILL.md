@@ -102,6 +102,72 @@ unset http_proxy https_proxy no_proxy
 5. When asked to copy network settings, transfer only the requested fields and derive the destination's own physical address/interface. Do not copy the whole settings file or the source Mac's account identity.
 6. Clean backups only when requested. Confirm no repair job or open file uses them, then move the identified stale copies to Trash; leave the installed app and live settings untouched. Explain that space is recovered only after Trash is emptied.
 
+## Export to Shadowrocket
+
+Use this recorded workflow instead of repeating generic QR/subscription research. Recheck client-specific behavior only if import fails or a new transport appears. Consult the [Shadowrocket manual](https://github.com/LOWERTOP/Shadowrocket#添加节点) for manual imports and the [subscription-link compatibility report](https://github.com/MHSanaei/3x-ui/pull/4441) for `sub://` encoding.
+
+### Build the Subscription
+
+1. Ask whether to export one server or all locations when the request is ambiguous. Encode a single server's `vless://` URI directly; use a subscription URL for a list too large for one QR. Preserve the source file.
+2. Parse the YAML with an available real parser. For the observed `Astar-All-Locations.yaml` snapshot only, parse each inline JSON object between `proxies:` and `proxy-groups:` with `JSON.parse`; do not apply this shortcut to arbitrary YAML. Export the proxy list, not Clash routing rules or groups.
+3. Build one URI per VLESS server using `URLSearchParams` for query values and `encodeURIComponent(name)` for the fragment:
+
+```text
+vless://UUID@SERVER:PORT?QUERY#ENCODED_NAME
+```
+
+| Source Field | URI Field |
+| ------------ | --------- |
+| `uuid`, `server`, `port` | `UUID@SERVER:PORT` |
+| `encryption` | `encryption=none` for the observed snapshot |
+| `tls` plus `reality-opts` | `security=reality`; reject unexpected security settings instead of downgrading |
+| `network` | `type=tcp` or `type=xhttp` |
+| `servername` | `sni` |
+| `client-fingerprint` | `fp` |
+| `reality-opts.public-key` | `pbk` |
+| `reality-opts.short-id` | `sid`; preserve an empty value as `sid=` |
+| `flow` | `flow=xtls-rprx-vision` when present; do not invent a flow for XHTTP |
+| `packet-encoding` | `packetEncoding=xudp` |
+| `skip-cert-verify: false` | `allowInsecure=0` |
+| `xhttp-opts.path`, `xhttp-opts.mode` | `path`, `mode` |
+| `xhttp-opts.reuse-settings.max-concurrency` | URL-encode JSON in `extra`, e.g. `{"mode":"packet-up","xmux":{"maxConcurrency":"2"}}`; use the source value, not a fixed limit |
+
+4. Join the URIs with newlines, then encode the complete UTF-8 text using standard Base64: `Buffer.from(links.join('\n') + '\n', 'utf8').toString('base64')`. Serve that as plain text. Round-trip every URI's name, address, authentication, security, flow, and transport settings, and check that the decoded subscription includes every source proxy.
+5. Distinguish conversion checks from iPhone verification. The recorded export contained 39 entries: 36 TCP/Reality/Vision and 3 XHTTP/Reality. PNG decoding and HTTP delivery were verified, not on-device field preservation or connectivity. Use a current Shadowrocket version for XHTTP; verify imported mode/path and whether it honors `extra`/reuse limits before claiming a lossless import.
+
+### Serve a Private Import Link
+
+- Treat the VLESS UUID as a proxy authentication credential. Distinguish it from an Astar login password and the non-secret Reality public key. Keep the YAML, subscription text, links, and active QR/download URL private; do not put real credentials in this skill, Git, web searches, hosted QR generators, or public converters.
+- With approval for a local link, create a new private output directory (`umask 077`, directory mode `0700`, files `0600`). Determine the physical Wi-Fi interface using `networksetup -listallhardwareports` and obtain its IPv4 address using `ipconfig getifaddr <interface>`. Do not assume the default route is physical: Astar UTUN may make it a tunnel.
+- Bind a bounded HTTP server to that LAN IPv4 address, not `0.0.0.0`. Serve only the subscription at an unguessable path (at least 24 random bytes), allow only GET/HEAD, return `Cache-Control: no-store`, and reject other paths/methods. Do not expose a directory listing or the Downloads folder.
+- Use an automatic shutdown deadline, such as 30 minutes, and retain the owned PID. Verify the subscription contents through a direct local HTTP request, check rejection of unrelated paths, and report the deadline. Stop the owned server after import when the user confirms they are finished.
+- Tell the user to join the same trusted Wi-Fi, keep the Mac awake, and allow Shadowrocket's local-network access if iOS asks. Explain that local HTTP is not encrypted and the link cannot be fetched over cellular or after the deadline. Offer separate offline per-server QRs if a trusted shared network is unavailable; get approval before considering external hosting.
+
+### Create and Verify the QR Code
+
+Construct the subscription QR payload as:
+
+```javascript
+const qr = `sub://${Buffer.from(subscriptionURL, 'utf8').toString('base64')}#Astar`;
+```
+
+Use standard Base64 with its padding intact; do not percent-encode the Base64 payload or replace it with URL-safe Base64. Keep the ordinary HTTP URL available as a fallback: **+ > Subscribe > URL > Save**. Use `shadowrocket://add/<node-uri>` only for a node deep link, not as a substitute for the recorded subscription QR format.
+
+Run the bundled native macOS helper from this skill directory after saving the payload to a private text file:
+
+```bash
+swift scripts/shadowrocket-qr.swift "$OUT/qr-payload.txt" "$OUT/Astar-Shadowrocket-QR.png"
+```
+
+Reuse [scripts/shadowrocket-qr.swift](scripts/shadowrocket-qr.swift): it uses Core Image to generate a crisp PNG with a four-module white margin and Vision to decode the saved PNG back to the exact payload. Install no QR dependency and open no GUI. Display the image with the read tool and print its full absolute path in a standalone code block. Share the plain subscription URL and deadline without printing the individual credential-bearing URIs.
+
+### Explain Subscription Expiry
+
+- Explain that this is a static snapshot of connection credentials, not a live Astar subscription or a new entitlement. Expiration of the local import URL stops downloads/updates from that URL; it does not delete imported nodes or revoke their credentials.
+- Distinguish an expired Astar account from an expired local download link. Explain that a UUID has no built-in expiry date: Astar must stop authorizing it server-side. Shadowrocket keeps its imported entries, but connections fail if Astar revokes the credential, enforces the plan's expiry/quota, or disables the nodes. Do not claim that changing clients bypasses server-side authorization.
+- State that continued access depends on Astar's actual server-side enforcement. Existing credentials could keep working if expiry is not enforced there, but infer neither that behavior nor a grace period from this YAML; verify with the provider rather than promising free or permanent access.
+- Recommend a proxy-credential reset through Astar if credential-bearing files or an active import link were exposed publicly. Do not confuse a local-file deletion or login-password change with confirmed revocation of the exported UUID.
+
 ## Verify the Skill and Report the Result
 
 Run `node scripts/check-settings-reader.cjs` from this skill directory when changing the documented JSON reader; use its synthetic missing/repaired/invalid fixtures without touching live settings.
