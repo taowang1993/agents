@@ -1,13 +1,16 @@
 // A private capability, not a shell escape: fixed ps or one restricted Seatbelt launch.
 const { createServer } = require('node:http');
 const { mkdtemp, chmod, writeFile, rm } = require('node:fs/promises');
+const { readFileSync } = require('node:fs');
+const { performance } = require('node:perf_hooks');
 const { join, isAbsolute } = require('node:path');
 const { tmpdir } = require('node:os');
-const { randomBytes, timingSafeEqual } = require('node:crypto');
+const { randomBytes, timingSafeEqual, randomUUID, createHash } = require('node:crypto');
 const { spawn, execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { GUI_DENIALS } = require('./guard.cjs');
-const { remember, stopRun } = require('./runner.cjs');
+const { remember, stopRun, revision: runnerRevision } = require('./runner.cjs');
+const revision = { system: createHash('sha256').update(readFileSync(__filename)).digest('hex'), runner: runnerRevision };
 const MAX_OUTPUT = 8 * 1024 * 1024;
 const MAX_BODY = 1024 * 1024;
 const safeEnv = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LANG: 'en_US.UTF-8' };
@@ -60,18 +63,24 @@ function planRequest(value) {
   };
 }
 
-async function executePlan(plan, signal) {
+async function executePlan(plan, signal, contract) {
   signal.throwIfAborted();
   if (plan.command === '/bin/ps') {
     const result = await promisify(execFile)(plan.command, plan.args, { env: plan.env, timeout: plan.timeoutMs, maxBuffer: plan.maxBuffer, signal });
     return { ...result, code: 0, signal: null };
   }
+  // This owner is outside the caller/worker sandbox. Charge spawn and tracking
+  // time too, rather than starting a fresh worker-local budget after launch.
+  const startedAt = Date.now(), startedMono = performance.now();
   const child = spawn(plan.command, plan.args, { cwd: plan.cwd, env: plan.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-  const run = { child, owned: new Map() };
+  const run = { id: randomUUID(), child, owned: new Map() };
   const stdout = [], stderr = [];
-  let bytes = 0, timer, onAbort;
+  let bytes = 0, timer, onAbort, result, failure, cleanup;
+  const lifetime = () => ({ version: 2, ownerId: contract.id, ownerPid: process.pid, id: run.id,
+    rootPid: child.pid ?? null, rootGroupId: child.pid ?? null, startedAt, deadlineAt: startedAt + plan.timeoutMs,
+    finishedAt: Date.now(), cleanup });
   try {
-    return await new Promise((resolve, reject) => {
+    result = await new Promise((resolve, reject) => {
       const consume = (target, data) => {
         bytes += data.length;
         if (bytes > plan.maxBuffer) reject(new Error('Sandbox command exceeded the output limit'));
@@ -83,19 +92,25 @@ async function executePlan(plan, signal) {
       child.once('close', (code, signal) => resolve({ code, signal, stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8') }));
       onAbort = () => reject(new Error('Guarded system request cancelled'));
       signal.addEventListener('abort', onAbort, { once: true });
-      timer = setTimeout(() => reject(new Error('Sandbox command timed out')), plan.timeoutMs);
+      timer = setTimeout(() => reject(new Error('Sandbox command timed out')), Math.max(0, plan.timeoutMs - (performance.now() - startedMono)));
       try { remember(run); } catch (error) { reject(error); }
       run.monitor = setInterval(() => { try { remember(run); } catch (error) { reject(error); } }, 100);
       if (signal.aborted) onAbort();
     });
-  } finally {
+  } catch (error) { failure = error; }
+  finally {
     clearTimeout(timer); signal.removeEventListener('abort', onAbort);
     clearInterval(run.monitor);
     if (child.pid) {
-      try { await stopRun(run); } // Identity-owned tree cleanup, also after successful exit.
-      catch (error) { throw Object.assign(new Error(`Guarded system process cleanup failed: ${error.message}`), { cleanupFailed: true }); }
+      try { cleanup = await stopRun(run); } // Every exit, including successful root exit.
+      catch (error) {
+        cleanup = { stopped: false, remaining: null };
+        throw Object.assign(new Error(`Guarded system process cleanup failed: ${error.message}`), { cleanupFailed: true, lifetime: lifetime() });
+      }
     }
   }
+  if (failure) throw Object.assign(failure, { lifetime: lifetime() });
+  return { ...result, lifetime: lifetime() };
 }
 
 async function startSystemBroker(execute = executePlan) {
@@ -105,6 +120,8 @@ async function startSystemBroker(execute = executePlan) {
   const socket = join(root, 's'), configPath = join(root, 'config.json');
   const token = randomBytes(32).toString('hex');
   const auth = Buffer.from('Bearer ' + token);
+  const contract = { version: 2, id: randomUUID(), ownerPid: process.pid, revision,
+    lifetimeReceipts: execute === executePlan, maxTimeoutMs: 300000 };
   const jobs = new Set(), cleanupFailures = [];
   let closing;
   const server = createServer(async (req, res) => {
@@ -127,10 +144,11 @@ async function startSystemBroker(execute = executePlan) {
       let plan;
       try { plan = planRequest(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
       catch (error) { send(400, { error: error.message }); return; }
-      send(200, await execute(plan, controller.signal));
+      if (cleanupFailures.length && plan.command !== '/bin/ps') { send(503, { error: 'Guarded system execution unavailable after failed cleanup' }); return; }
+      send(200, await execute(plan, controller.signal, contract));
     } catch (error) {
       if (error.cleanupFailed) cleanupFailures.push(error);
-      send(500, { error: String(error.message ?? error) });
+      send(500, { error: String(error.message ?? error), ...(error.lifetime ? { lifetime: error.lifetime } : {}), ...(error.cleanupFailed ? { cleanupFailed: true } : {}) });
     }
     finally { jobs.delete(job); finish(); }
   });
@@ -139,7 +157,7 @@ async function startSystemBroker(execute = executePlan) {
   try {
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(socket, resolve); });
     await chmod(socket, 0o600);
-    await writeFile(configPath, JSON.stringify({ socket, token }), { mode: 0o600 });
+    await writeFile(configPath, JSON.stringify({ socket, token, contract }), { mode: 0o600 });
   } catch (error) { server.close(); await rm(root, { recursive: true, force: true }); throw error; }
   return {
     configPath,

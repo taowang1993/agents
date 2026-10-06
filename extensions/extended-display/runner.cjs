@@ -4,22 +4,27 @@ const { tmpdir } = require('node:os');
 const { join, basename } = require('node:path');
 const { isObsidianEntry } = require('./obsidian.cjs');
 const net = require('node:net');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
+const revision = createHash('sha256').update(readFileSync(join(__dirname, 'runner.cjs'))).digest('hex');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 function processes() {
-  return execFileSync('/bin/ps', ['-axo', 'pid=,ppid=,pgid=,lstart=,command='], { encoding: 'utf8' }).trim().split('\n').map(line => {
+  // Birth identity survives exec; command text does not.
+  return execFileSync('/bin/ps', ['-axo', 'pid=,ppid=,pgid=,lstart='], { encoding: 'utf8', timeout: 1000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, LC_ALL: 'C' } }).trim().split('\n').map(line => {
     const match = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/);
     return match && { pid: Number(match[1]), parent: Number(match[2]), group: Number(match[3]), identity: match[4] };
   }).filter(Boolean);
 }
 function remember(run) {
   const rows = processes();
+  const root = rows.find(p => p.pid === run.child.pid);
+  const groupOwned = !root || !run.owned.has(root.pid) || run.owned.get(root.pid) === root.identity;
+  const live = new Set(rows.filter(p => run.owned.get(p.pid) === p.identity).map(p => p.pid));
   let changed = true;
   while (changed) {
     changed = false;
-    for (const p of rows) if (!run.owned.has(p.pid) && (p.pid === run.child.pid || p.group === run.child.pid || run.owned.has(p.parent))) {
-      run.owned.set(p.pid, p.identity); changed = true;
+    for (const p of rows) if (!run.owned.has(p.pid) && (p.pid === run.child.pid || (groupOwned && p.group === run.child.pid) || live.has(p.parent))) {
+      run.owned.set(p.pid, p.identity); live.add(p.pid); changed = true;
     }
   }
   return rows.filter(p => run.owned.get(p.pid) === p.identity);
@@ -34,7 +39,8 @@ async function stopRun(run) {
     }
     const remaining = remember(run);
     if (remaining.length) throw new Error('Owned processes remain: ' + remaining.map(p => p.pid).join(', '));
-    return { id: run.id, stopped: true, rootPid: run.child.pid, recordedPids: [...run.owned.keys()], remaining: [], artifacts: run.root };
+    return { id: run.id, stopped: true, rootPid: run.child.pid, recordedPids: [...run.owned.keys()],
+      recordedProcesses: [...run.owned].map(([pid, birth]) => ({ pid, birth })), remaining: [], artifacts: run.root };
   })();
   return run.stopping;
 }
@@ -79,4 +85,4 @@ async function startRun(input, signal) {
     throw new Error('Guarded Electron did not become ready within 10 seconds.');
   } catch (error) { await stopRun(run); throw error; }
 }
-module.exports = { startRun, stopRun, remember };
+module.exports = { startRun, stopRun, remember, revision };

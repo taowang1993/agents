@@ -57,15 +57,29 @@ TockTeam's `plugins/shared/guarded-system.ts` is an explicit client. It preserve
 
 The broker grants additional **bounded system operations**, not application/window authority. Existing GUI placement, input/focus protection, tool ceilings, and shell restrictions remain unchanged. Its process snapshot includes command/environment data needed by existing cleanup checks; do not publish raw snapshots or the capability token.
 
+### External Test-Owner Evidence
+
+The private capability now includes `contract.version: 2`, a per-broker ID, the actual owner PID, loaded `system.cjs`/`runner.cjs` revision digests, a five-minute request ceiling, and `lifetimeReceipts`. An injected fake executor sets that last flag to `false`; passing fake-boundary tests is not native acceptance. Reload each participating Pi session before using the new contract. An old live broker cannot become current merely because files changed.
+
+A native `sandbox` success **or error** returns `lifetime`: owner ID/PID, operation ID, detached root PID/group, a budget charged monotonically from before spawn, wall-clock start/deadline/finish evidence, and terminal cleanup. Cleanup includes recorded PID/birth identities and the independently re-read remaining set. Command text is never an ownership identity: it changes on exec. A reused root or recorded parent cannot confer ownership on unrelated processes. Process observations have a one-second command timeout and a bounded buffer. Unverified cleanup returns `stopped: false, remaining: null`, closes further execution admission, and makes broker shutdown fail; authenticated fixed read-only process inspection remains available. Disconnect/shutdown still cancel and clean jobs, but a disconnected caller cannot receive a terminal HTTP receipt and must supply independent closure evidence.
+
+This is an external owner relative to the caller/worker, **not** a hostile-code or kernel-enforced lifetime guarantee. Its cutoff runs in the broker; it does not survive the broker itself being killed, suspend-proof the OS, or atomically observe arbitrarily fast detached descendants. Birth observations have second precision, and PID reuse between observation and signal is not eliminated by an OS process handle. Native checks cover the named non-hostile exit paths and deliberately recorded descendants only. A lane needing stronger guarantees remains blocked; receipts, source hashes and observed closure alone do not authorize that lane. Resource approval, compiler-input closure, fresh source fences and the lane's separate execution release remain required.
+
 ## Checks
 
 Unit, protocol and hook checks work inside Pi:
 
 ```sh
-node --test ~/.agents/extensions/extended-display/{guard,obsidian,subprocess,system,hooks}.test.cjs
+node --test ~/.agents/extensions/extended-display/{guard,obsidian,subprocess,runner,system,system-lifetime,hooks}.test.cjs
 ```
 
-After `/reload`, run the real broker checks (process inspection, filesystem/network/WindowServer denial, exit status, timeout/output bounds and descendant cleanup):
+After `/reload`, first run the focused runner-only native check (no GUI, compiler or Raycast imports). It fails before launch if the loaded owner/revisions are stale, verifies the actual kernel parent/group, and checks success, nonzero exit, surviving original-group children, deliberately recorded detached/reparented children, busy-worker/output cutoff and client-disconnect closure:
+
+```sh
+node --test ~/.agents/extensions/extended-display/runner-native.test.cjs
+```
+
+The broader real broker checks (filesystem/network/WindowServer denial and the existing compiler fixture) remain separate:
 
 ```sh
 node --test ~/.agents/extensions/extended-display/system-native.test.cjs

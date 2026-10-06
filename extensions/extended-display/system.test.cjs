@@ -49,6 +49,12 @@ test('broker authenticates, validates before execution, bounds bodies, and remov
   const broker = await startSystemBroker(async plan => { calls.push(plan); return { stdout: '123 1 123 node\n', stderr: '', code: 0, signal: null }; });
   const config = JSON.parse(readFileSync(broker.configPath, 'utf8'));
   try {
+    assert.equal(config.contract.version, 2);
+    assert.equal(config.contract.ownerPid, process.pid);
+    assert.match(config.contract.id, /^[a-f0-9-]{36}$/);
+    assert.match(config.contract.revision.system, /^[a-f0-9]{64}$/);
+    assert.match(config.contract.revision.runner, /^[a-f0-9]{64}$/);
+    assert.equal(config.contract.lifetimeReceipts, false, 'a fake executor cannot advertise native lifetime proof');
     assert.equal(statSync(broker.configPath).mode & 0o777, 0o600);
     assert.equal(statSync(config.socket).mode & 0o777, 0o600);
     assert.equal((await call(config, { action: 'processes' }, 'wrong')).status, 401);
@@ -76,11 +82,19 @@ test('disconnect and shutdown abort owned jobs, and executor failure is not succ
   } finally { await failing.close(); }
 });
 test('broker shutdown does not report success after a failed process-tree cleanup', async () => {
-  const broker = await startSystemBroker(async () => { throw Object.assign(new Error('tree remains'), { cleanupFailed: true }); });
+  const broker = await startSystemBroker(async plan => {
+    if (plan.command === '/bin/ps') return { code: 0, signal: null, stdout: '', stderr: '' };
+    throw Object.assign(new Error('tree remains'), { cleanupFailed: true });
+  });
   const config = JSON.parse(readFileSync(broker.configPath, 'utf8'));
   try {
-    assert.equal((await call(config, { action: 'processes' })).status, 500);
+    assert.equal((await call(config, sandbox())).status, 500);
+    assert.equal((await call(config, sandbox())).status, 503, 'failed cleanup closes execution admission immediately');
+    assert.equal((await call(config, { action: 'processes' })).status, 200, 'fixed read-only inspection remains available for independent closure');
     await assert.rejects(broker.close(), /cleanup could not be verified/);
     assert.ok(existsSync(broker.configPath), 'retain diagnostic state on failed cleanup');
-  } finally { rmSync(dirname(broker.configPath), { recursive: true, force: true }); }
+  } finally {
+    await broker.close().catch(() => {}); // Also close when an earlier assertion fails.
+    rmSync(dirname(broker.configPath), { recursive: true, force: true });
+  }
 });
