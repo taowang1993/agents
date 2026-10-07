@@ -160,6 +160,12 @@ Run, configure, and extend the deepsec AI vulnerability scanner.
 
 Audit, redesign, and build web and product interfaces with strong design taste, system-level reasoning, and interaction craft.
 
+### diagram-design
+
+Create branded diagrams as self-contained HTML/SVG, with reusable templates, import helpers, and export tools.
+
+Origin: https://github.com/cathrynlavery/diagram-design/tree/main/skills/diagram-design
+
 ### diagnose
 
 Disciplined diagnosis loop for hard bugs and performance regressions. Reproduce → minimise → hypothesise → instrument → fix → regression-test.
@@ -277,6 +283,10 @@ Generate Vitest + React Testing Library tests for React components, hooks, and u
 ### resolve
 
 Resolve in-progress git merge or rebase conflicts.
+
+### reverse-engineer-anything
+
+REA instructions for reverse-engineering shipped software artifacts, bundled from rea-agents 4.1.0 without MCP registration.
 
 ### review
 
