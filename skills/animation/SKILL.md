@@ -1,5 +1,5 @@
 ---
-name: huashu-art-motion
+name: animation
 description: "艺术与视频动画：拆解复刻动画；代码画35种艺术风格并让画活；9种解说动画语法，8种可按口播参数渲片段；含口播整片参考代码及框景检查；人用AI生帧。"
 ---
 

@@ -98,6 +98,12 @@ Build AI-powered features with the Vercel AI SDK — generateText, streamText, t
 
 Origin: https://github.com/kthrob/ai_sdk/tree/main/skills/use-ai-sdk
 
+### animation
+
+Create code-driven art animations and narration-timed explainers with reusable Canvas libraries, art-style scenes, and parameterized presets.
+
+Origin: https://github.com/alchaincyf/huashu-art-motion
+
 ### anydoc
 
 Convert local document files (PDF, DOCX, PPTX, XLSX, OpenDocument, RTF, EPUB, CSV) into Markdown with the anydoc CLI.
@@ -221,12 +227,6 @@ Interact with GitHub using the `gh` CLI — issues, PRs, CI runs, and advanced q
 Hugging Face Hub CLI — download, upload, manage models, datasets, spaces, papers, and inference endpoints.
 
 Origin: https://github.com/huggingface/skills/tree/main/skills/hf-cli
-
-### huashu-art-motion
-
-Create code-driven art animations and narration-timed explainers with reusable Canvas libraries, art-style scenes, and parameterized presets.
-
-Origin: https://github.com/alchaincyf/huashu-art-motion
 
 ### interview
 
