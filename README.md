@@ -222,6 +222,12 @@ Hugging Face Hub CLI — download, upload, manage models, datasets, spaces, pape
 
 Origin: https://github.com/huggingface/skills/tree/main/skills/hf-cli
 
+### huashu-art-motion
+
+Create code-driven art animations and narration-timed explainers with reusable Canvas libraries, art-style scenes, and parameterized presets.
+
+Origin: https://github.com/alchaincyf/huashu-art-motion
+
 ### interview
 
 Ask one focused question at a time when intent, constraints, or the code seam is ambiguous.
