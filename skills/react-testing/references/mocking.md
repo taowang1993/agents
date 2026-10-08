@@ -30,12 +30,14 @@ import Button from '@/components/base/button'
 
 ### What TO Mock
 
-Only mock these categories:
+Use real providers when testing router, theme, data, or store integration. Reuse the project's rendering helper; see [Provider Setup and Test Isolation](common-patterns.md#provider-setup-and-test-isolation).
 
-1. **API services** - Network calls (use MSW, nock, or inline mocks)
-2. **Complex context providers** - When setup is too difficult
-3. **Third-party libraries with side effects** - Routing libraries, external SDKs
-4. **i18n** - Usually mocked to return translation keys
+Mock these categories when needed:
+
+1. **API services** - Network calls (use the project's existing MSW, nock, or inline mocks)
+2. **Router/context seams** - For isolated logic that does not exercise the integration, or unsupported framework runtimes; do not claim provider integration is verified by these mocks
+3. **Third-party libraries with side effects** - External SDKs and services
+4. **i18n** - Translation keys for tests that do not exercise translated copy
 
 ## Mock Placement
 
@@ -62,7 +64,7 @@ vi.mock('react-i18next', () => ({
 }))
 ```
 
-### 2. Routing Libraries
+### 2. Routing Libraries (Isolated Unit Tests)
 
 **React Router:**
 ```typescript
@@ -100,10 +102,12 @@ const server = setupServer(
   })
 )
 
-beforeAll(() => server.listen())
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterEach(() => server.resetHandlers())
 afterAll(() => server.close())
 ```
+
+Reject unhandled requests so accidental calls cannot pass through to real services. Stub deliberate error responses explicitly; a missing handler is a setup failure, not a successful error-path test.
 
 **Using inline vi.mock:**
 ```typescript

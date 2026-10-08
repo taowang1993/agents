@@ -1,5 +1,38 @@
 # Common Testing Patterns
 
+## Provider Setup and Test Isolation
+
+Reuse the project's `test-utils` or rendering helper. Use only providers already in the app; do not introduce a router, store, or query library just to copy this pattern.
+
+- Give each test a fresh store/cache, or restore singleton stores to their original state when a fresh instance is not supported.
+- Keep clients outside the provider wrapper's render function so they survive re-renders. Pass providers through RTL's `wrapper` option so `rerender` retains them. For hook tests, create the wrapper and its clients once per test before calling `renderHook`.
+- Disable automatic retries unless testing retries, and clean up clients/subscriptions in teardown or `finally`.
+
+For a project that already uses TanStack Query, adapt this minimal helper:
+
+```tsx
+import type { ReactElement, ReactNode } from 'react'
+import { render, type RenderOptions } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+
+export function renderWithProviders(
+  ui: ReactElement,
+  options: Omit<RenderOptions, 'wrapper'> = {},
+) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+
+  function Wrapper({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  }
+
+  return { ...render(ui, { ...options, wrapper: Wrapper }), queryClient }
+}
+```
+
+Use `rerender` for prop changes within the same test. After unmounting, clear the returned `queryClient` in teardown or `finally` to release cache timers. Add the project's other providers to `Wrapper` only when the behavior needs them.
+
 ## Query Priority
 
 Use queries in this order (most to least preferred):

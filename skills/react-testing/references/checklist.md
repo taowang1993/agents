@@ -7,6 +7,7 @@ Use this checklist when generating or reviewing tests for React components.
 - [ ] Read the component source code completely
 - [ ] Identify component type (component, hook, utility, page)
 - [ ] Analyze dependencies and external calls
+- [ ] Identify layout or native browser behavior that needs real-browser proof
 - [ ] Note complexity and features detected
 - [ ] Check for existing tests in the same directory
 - [ ] **Identify ALL files in the directory** that need testing (not just index)
@@ -31,7 +32,8 @@ Use this checklist when generating or reviewing tests for React components.
 
 - [ ] **DO NOT mock base components** unless absolutely necessary
 - [ ] Import real project components instead of mocking
-- [ ] Only mock: API calls, complex context providers, third-party libs with side effects
+- [ ] Use real providers when router, theme, cached data, or store behavior matters
+- [ ] Reserve router/provider mocks for isolated logic or unsupported runtimes, not proof of that integration
 - [ ] Prefer integration testing when using single spec file
 
 ## Required Test Sections
@@ -69,10 +71,12 @@ Use this checklist when generating or reviewing tests for React components.
 - [ ] **DO NOT mock base components** unnecessarily
 - [ ] `vi.clearAllMocks()` in `beforeEach` (not `afterEach`)
 - [ ] Shared mock state reset in `beforeEach`
+- [ ] Reuse provider helpers with isolated store/cache state and stable clients across re-renders
 - [ ] i18n uses global mock or is properly mocked
-- [ ] Router mocks match actual routing library used in project
+- [ ] Router mocks, when appropriate, match the actual routing library used
 - [ ] Mocks reflect actual component conditional behavior
-- [ ] Only mock: API services, complex context providers, third-party libs
+- [ ] Mock external services; use real providers for integration behavior
+- [ ] If using MSW, reject unhandled requests and explicitly mock intended error responses
 
 ### Queries
 
@@ -87,6 +91,13 @@ Use this checklist when generating or reviewing tests for React components.
 - [ ] `waitFor` wraps async assertions
 - [ ] Fake timers properly setup/teardown
 - [ ] No floating promises
+
+### Accessibility and Browser Boundaries
+
+- [ ] Check accessible names, labels, keyboard operation, and focus where relevant
+- [ ] Reuse the existing axe adapter/matchers when available; otherwise report the scan as unavailable instead of adding an integration without approval
+- [ ] Do not treat an axe scan or simulated DOM as proof of visual contrast, real layout, or unsupported native browser behavior
+- [ ] Run the project's real-browser check for required behavior that the simulated DOM cannot reproduce
 
 ### TypeScript
 

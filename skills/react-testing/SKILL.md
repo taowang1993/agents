@@ -58,6 +58,8 @@ pnpm test -- --coverage
 
 ## Test Structure Template
 
+Use the router mocks in this example only for isolated tests that do not exercise navigation. Use real providers for integration tests.
+
 ```typescript
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import Component from './index'
@@ -175,8 +177,11 @@ When assigned to test a directory/path, test **ALL content** within that path:
 **Prefer integration testing** when writing tests for a directory:
 
 - ✅ **Import real project components** directly
-- ✅ **Only mock**: API services, routing libraries, complex context providers
+- ✅ **Use real providers** when router, theme, cached data, or store behavior matters
+- ✅ **Mock external services**; reserve router/provider mocks for isolated logic or unsupported framework runtimes, not proof of that integration
 - ❌ **DO NOT mock** base components unless absolutely necessary
+
+For tests using providers or cached data, reuse the project's rendering helper. Read [Provider Setup and Test Isolation](references/common-patterns.md#provider-setup-and-test-isolation) for shared wrappers and stable, isolated test state.
 
 ## Core Principles
 
@@ -221,6 +226,16 @@ Use `should <behavior> when <condition>`:
 it('should show error message when validation fails')
 it('should call onSubmit when form is valid')
 ```
+
+## Accessibility Checks
+
+Check accessible names, labels, keyboard operation, and focus where relevant. Reuse the project's existing axe adapter and matchers for structural checks when available. Otherwise, report the scan as unavailable; add an integration only with approval. Treat axe as an extra check, not complete accessibility proof: use a real browser for required visual focus, color contrast, and layout checks.
+
+## Simulated DOM vs Real Browser
+
+Use RTL's simulated DOM for component/hook logic, state transitions, and synthetic interactions. When a requirement depends on real geometry, scrolling, or native browser/editor/clipboard/drag-and-drop behavior that the environment cannot reproduce, use the project's existing real-browser component or E2E check. Synthetic events can prove handlers work, not that the browser integration works.
+
+Keep full user flows in the project's browser/E2E workflow. Do not install a browser-testing stack or substitute mocks for missing browser proof; follow the project's browser-verification and launch rules.
 
 ## Required Test Scenarios
 
@@ -314,7 +329,7 @@ import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 
 const server = setupServer(http.get('/api', () => HttpResponse.json({ data: 'test' })))
-beforeAll(() => server.listen())
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterEach(() => server.resetHandlers())
 afterAll(() => server.close())
 ```
