@@ -1,0 +1,80 @@
+--- a/src/runs/background/async-execution.js
++++ b/src/runs/background/async-execution.js
+@@ -62,8 +62,13 @@
+ import { omitGitRoutingEnv } from "../shared/git-environment.js";
+ import { assertWorkflowLaneKey, normalizeWorkflowLaneMetadata } from "../shared/lane-metadata.js";
+ import { assertRequiredChildExtensionsAdmitted, resolveRequiredChildExtensions, writeRetainedRequiredChildExtensions } from "../../shared/required-child-extensions.js";
++import { createAsyncSdkSelection } from "./async-sdk-selection.mjs";
+ const require = nodeModule.createRequire(import.meta.url);
+ const piPackageRoot = resolveAsyncPiPackageRoot();
++const readCachedAsyncSdkSelection = createAsyncSdkSelection(piPackageRoot);
++export function getAsyncSdkSelection() {
++    return readCachedAsyncSdkSelection(resolveBunPiExecutable() !== undefined);
++}
+ /**
+  * The detached runner resolves the same host package the foreground
+  * `resolvePiCliScript` path resolves, so an explicit
+--- a/src/runs/background/async-execution.d.ts
++++ b/src/runs/background/async-execution.d.ts
+@@ -45,6 +45,20 @@
+     /** The launching session's project trust; undefined when the host has no trust concept. */
+     projectTrusted?: boolean;
+ }
++export declare function getAsyncSdkSelection(): {
++    projectionVersion: 1;
++    scope: "normal-async-launch-sdk-selection";
++    loadedSdkBytesVerified: false;
++} & ({
++    status: "selected";
++    sdkPackageRoot: string;
++    sdkVersion: string;
++    manifestPath: string;
++    manifestSha256: string;
++} | {
++    status: "unavailable";
++    reason: string;
++});
+ export declare const DEFAULT_ASYNC_TIMEOUT_MS: number;
+ interface AsyncChainParams {
+     chain: ChainStep[];
+--- a/src/runs/foreground/subagent-executor.js
++++ b/src/runs/foreground/subagent-executor.js
+@@ -29,7 +29,8 @@
+ import { resolveModelScopesForAgent } from "../shared/model-scope.js";
+ import { getStepAgents, isParallelStep, isDynamicParallelStep, resolveExistingReadPaths, } from "../../shared/settings.js";
+ import { normalizeSkillInput } from "../../agents/skills.js";
+-import { buildAsyncRunnerSteps, DEFAULT_ASYNC_TIMEOUT_MS, executeAsyncChain, executeAsyncSingle, formatAsyncStartedMessage, isAsyncAvailable, workflowAwaitedAsyncResultPath } from "../background/async-execution.js";
++import { buildAsyncRunnerSteps, DEFAULT_ASYNC_TIMEOUT_MS, executeAsyncChain, executeAsyncSingle, formatAsyncStartedMessage, getAsyncSdkSelection, isAsyncAvailable, workflowAwaitedAsyncResultPath } from "../background/async-execution.js";
++import { appendAsyncSdkSelection } from "../background/async-sdk-selection.mjs";
+ import { updateActiveRunIndex } from "../background/active-run-index.js";
+ import { steeringReceipt } from "../background/steering.js";
+ import { acquireActiveAsyncCapacity, ActiveAsyncCapacityError, getActiveAsyncCapacitySnapshot, resolveAbandonedSlotReleaseAfterMs, resolveMaxActiveAsyncRunsPerSession, transferActiveAsyncCapacity } from "../background/active-async-capacity.js";
+@@ -6911,7 +6912,7 @@
+                     details: { mode: "management", results: [] },
+                 };
+             }
+-            return handleManagementAction(action, paramsWithResolvedCwd, {
++            return appendAsyncSdkSelection(action, handleManagementAction(action, paramsWithResolvedCwd, {
+                 ...ctx,
+                 cwd: requestCwd,
+                 config: deps.config,
+@@ -6919,7 +6920,7 @@
+                 discoverAgentsAll: deps.discoverAgentsAll,
+                 runtimeAgentOwner: deps.pi,
+                 onAgentsChanged: deps.onAgentsChanged,
+-            });
++            }), getAsyncSdkSelection);
+         }
+         const { blocked, depth, maxDepth } = checkSubagentDepth(deps.config.maxSubagentDepth, deps.childRuntime);
+         if (blocked) {
+--- a/src/shared/types.d.ts
++++ b/src/shared/types.d.ts
+@@ -1328,6 +1328,8 @@
+     };
+ }
+ export interface Details {
++    /** Read-only normal async launch selection; not an attestation of loaded SDK bytes. */
++    asyncSdkSelection?: ReturnType<typeof import("../runs/background/async-execution.js").getAsyncSdkSelection>;
+     commands?: import("../runs/shared/child-commands.ts").ChildCommandSnapshot[];
+     mode: SubagentResultMode | "management";
+     workflowReceiptPath?: string;
