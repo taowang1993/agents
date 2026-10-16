@@ -1,0 +1,18 @@
+--- a/extensions/extended-display/system.cjs
++++ b/extensions/extended-display/system.cjs
+@@ -30,8 +30,14 @@
+   check(start, 'Sandbox policy must begin with version 1 and deny default');
+   const quoted = '"(?:[^"\\\\\x00-\x1f]|\\\\["\\\\])*"';
+   const filter = `\\((?:literal|subpath) ${quoted}\\)`;
++  // Finite execution grants accept only absolute literal paths.
++  const executable = `\\(literal (?="/)${quoted}\\)`;
+   // Child cleanup must opt in to same-sandbox signals, never an unrestricted signal grant.
+-  const rule = new RegExp(`\\((?:allow|deny) (?:process\\*|file-read\\*|file-read-data|file-write\\*|network\\*|mach-lookup|sysctl-read)(?: ${filter})*\\)|\\(allow signal \\(target same-sandbox\\)\\)`, 'y');
++  const rule = new RegExp(
++    `\\((?:allow|deny) (?:process\\*|file-read\\*|file-read-data|file-write\\*|network\\*|mach-lookup|sysctl-read)(?: ${filter})*\\)`
++    + `|\\((?:allow|deny) (?:process-fork|file-read-metadata)\\)`
++    + `|\\((?:allow|deny) process-exec(?: ${executable})+\\)`
++    + `|\\(allow signal \\(target same-sandbox\\)\\)`, 'y');
+   let offset = start[0].length;
+   while (offset < policy.length) {
+     if (/\s/.test(policy[offset])) { offset++; continue; }
