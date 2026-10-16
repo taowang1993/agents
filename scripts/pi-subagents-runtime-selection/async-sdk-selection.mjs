@@ -43,9 +43,14 @@ function readManifest(file) {
 export function appendAsyncSdkSelection(action, result, readSelection) {
   if (action !== 'get' || result.isError) return result;
   const selection = readSelection();
+  const text = `Async SDK Selection (Not Loaded-Byte Verification)\n${JSON.stringify(selection)}`;
+  const [first, ...rest] = result.content;
+  // The custom management renderer displays only the first content block.
   return {
     ...result,
-    content: [...result.content, { type: 'text', text: `Async SDK Selection (Not Loaded-Byte Verification)\n${JSON.stringify(selection)}` }],
+    content: first?.type === 'text'
+      ? [{ ...first, text: `${first.text}\n\n${text}` }, ...rest]
+      : [{ type: 'text', text }, ...result.content],
     details: { ...result.details, asyncSdkSelection: selection },
   };
 }

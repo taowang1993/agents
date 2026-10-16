@@ -129,16 +129,37 @@ test('never imports or executes the selected package', (t) => {
   assert.equal(fs.existsSync(marker), false);
 });
 
-test('normal GET keeps the definition and appends the same selection to text and details', (t) => {
+test('normal GET exposes the SDK report in the first text block used by the management renderer', (t) => {
   const { root } = fixture(t);
   const read = createAsyncSdkSelection(root);
   const original = { content: [{ type: 'text', text: 'Agent Definition' }], details: { mode: 'management', results: [] } };
   const output = appendAsyncSdkSelection('get', original, read);
-  assert.equal(output.content[0].text, 'Agent Definition');
   assert.deepEqual(output.details.asyncSdkSelection, read());
-  assert.equal(output.content[1].text, `Async SDK Selection (Not Loaded-Byte Verification)\n${JSON.stringify(output.details.asyncSdkSelection)}`);
-  assert.equal(original.content.length, 1);
+  assert.equal(output.content[0].text, `Agent Definition\n\nAsync SDK Selection (Not Loaded-Byte Verification)\n${JSON.stringify(output.details.asyncSdkSelection)}`);
+  assert.equal(output.content.length, 1);
+  assert.deepEqual(original, { content: [{ type: 'text', text: 'Agent Definition' }], details: { mode: 'management', results: [] } });
+});
+
+test('normal GET preserves frozen text fields, later content and existing details', () => {
+  const first = Object.freeze({ type: 'text', text: 'Original Definition', annotations: { audience: ['user'] } });
+  const later = Object.freeze({ type: 'text', text: 'Additional Content' });
+  const original = Object.freeze({ content: Object.freeze([first, later]), details: Object.freeze({ mode: 'management', results: [], retained: 'yes' }) });
+  const output = appendAsyncSdkSelection('get', original, createAsyncSdkSelection(undefined));
+  assert.ok(output.content[0].text.startsWith('Original Definition\n\nAsync SDK Selection'));
+  assert.deepEqual(output.content[0].annotations, first.annotations);
+  assert.equal(output.content[1], later);
+  assert.equal(output.content.length, original.content.length);
+  assert.equal(output.details.retained, 'yes');
+  assert.equal(first.text, 'Original Definition');
   assert.equal(original.details.asyncSdkSelection, undefined);
+});
+
+test('normal GET prepends a visible report when its first content block is not text', () => {
+  const content = Object.freeze([{ type: 'image', data: 'fixture-only', mimeType: 'image/png' }, { type: 'text', text: 'Retained Content' }]);
+  const output = appendAsyncSdkSelection('get', { content, details: { mode: 'management', results: [] } }, createAsyncSdkSelection(undefined));
+  assert.equal(output.content[0].type, 'text');
+  assert.equal(output.content[0].text, `Async SDK Selection (Not Loaded-Byte Verification)\n${JSON.stringify(output.details.asyncSdkSelection)}`);
+  assert.deepEqual(output.content.slice(1), content);
 });
 
 test('normal GET reports unavailable metadata without presenting a successful binding', () => {
@@ -146,6 +167,7 @@ test('normal GET reports unavailable metadata without presenting a successful bi
   assert.equal(output.details.asyncSdkSelection.status, 'unavailable');
   assert.equal(output.details.asyncSdkSelection.sdkVersion, undefined);
   assert.equal(output.details.asyncSdkSelection.loadedSdkBytesVerified, false);
+  assert.equal(output.content[0].text, `Async SDK Selection (Not Loaded-Byte Verification)\n${JSON.stringify(output.details.asyncSdkSelection)}`);
 });
 
 test('accepts exactly 64 KiB and refuses one extra byte', (t) => {
