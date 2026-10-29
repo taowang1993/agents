@@ -168,6 +168,31 @@ Reuse [scripts/shadowrocket-qr.swift](scripts/shadowrocket-qr.swift): it uses Co
 - State that continued access depends on Astar's actual server-side enforcement. Existing credentials could keep working if expiry is not enforced there, but infer neither that behavior nor a grace period from this YAML; verify with the provider rather than promising free or permanent access.
 - Recommend a proxy-credential reset through Astar if credential-bearing files or an active import link were exposed publicly. Do not confuse a local-file deletion or login-password change with confirmed revocation of the exported UUID.
 
+## Update Locations
+
+Use this recorded workflow when locations imported on the iPhone stop connecting but the same locations still work in Astar on the Mac. A saved export is a static snapshot: unchanged location names do not mean unchanged connection settings. Refreshing requires fresh settings, not a new QR of the old list.
+
+### Verify With One Location First
+
+1. Prepare a private one-shot capture: run `node capture.cjs --self-test` from the last capture directory, then launch `capture.cjs` (read-only, expires in five minutes). Ask the user to disconnect and reconnect one failing location once.
+2. Compare the capture with the saved snapshot for that location. In the verified repair the `server` and `port` had changed while the `uuid` and Reality settings stayed the same. If nothing changed, treat the problem as phone-side import or network, not stale locations.
+3. Build a single-node QR from the capture, have the user import it as a new node, and require a confirmed connection before refreshing the rest.
+
+### Capture Fresh Settings by Selection
+
+Do not rely on the bulk API without new evidence. The official `/NewVPN/getProxyList` reply is encrypted, and the recorded client-side decryption did not validate against live replies in Astar 1.3.7: `ERR_OSSL_BAD_DECRYPT` across Node fetch, curl, and an isolated Electron `net.fetch`, on every route and with every available key, even though the app's own list loads. The per-node `/NewVPN/getProxy` path uses the same unvalidated crypto. Selection capture below is the verified path.
+
+1. Copy `record-batch.cjs`, `batch-core.cjs`, and `check-batch.cjs` from the newest batch directory under `~/Library/Application Support/Astar Exports/` into a new private directory (`umask 077`, files `0600`). Run `check-batch.cjs` first, then reduce the recorder deadline to ten minutes.
+2. Ask the user to select each failing location and leave it connected for at least ten seconds. Astar writes `config.json` (Xray format) briefly on each connect and clears it while connected; the recorder reads it and names each capture from the LevelDB `\x01proxy` write-ahead label.
+3. The recorder can capture the same location twice because `config.json` clears between reconnects; keep the latest capture per name at export time. The verified session captured 12 attempts for 10 distinct locations.
+4. Validate every capture with the recorded `makeLink`/`makeProxy` assertions, then compare against the previous export per location. The verified refresh changed every port, changed most server addresses, and left credentials unchanged. If any credential changed, stop and review the account before exporting.
+
+### Build and Serve the Updated Subscription
+
+Continue with the Export to Shadowrocket steps: join the URIs with newlines plus one trailing newline, encode with standard Base64, then serve on the private 30-minute link and QR exactly as recorded there. Verify the served subscription locally before handing it over: the expected entry count, every entry a valid `vless://` URI, distinct names, unknown paths returning 404, and non-GET/HEAD methods returning 405. Stop the owned server when the user confirms the import.
+
+Diagnostic notes for future API attempts: the effective response-decryption key is the runtime key cached in the `_vsc` localStorage entry (base64 `settings.secret:key`), not `settings.secret` itself; the bundled `url.secret` (base64) decodes via RC4 with that runtime key into the shared secret used in `md5(response.s + sharedSecret)`. The saved `settings.json` secret is the last four hex characters of the sum of the standard CRC32s of `background.js` and `js/app.js` from the installed bundle.
+
 ## Verify the Skill and Report the Result
 
 Run `node scripts/check-settings-reader.cjs` from this skill directory when changing the documented JSON reader; use its synthetic missing/repaired/invalid fixtures without touching live settings.
