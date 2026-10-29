@@ -189,7 +189,13 @@ Do not rely on the bulk API without new evidence. The official `/NewVPN/getProxy
 
 ### Build and Serve the Updated Subscription
 
-Continue with the Export to Shadowrocket steps: join the URIs with newlines plus one trailing newline, encode with standard Base64, then serve on the private 30-minute link and QR exactly as recorded there. Verify the served subscription locally before handing it over: the expected entry count, every entry a valid `vless://` URI, distinct names, unknown paths returning 404, and non-GET/HEAD methods returning 405. Stop the owned server when the user confirms the import.
+Continue with the Export to Shadowrocket steps: join the URIs with newlines plus one trailing newline, encode with standard Base64, then serve on the private 30-minute link and QR exactly as recorded there. Verify the served subscription locally before handing it over: the expected entry count, every entry a valid `vless://` URI, distinct names, unknown paths returning 404, and non-GET/HEAD methods returning 405.
+
+### Stop the Server and Clean Up
+
+1. When the user confirms the phone finished importing, stop the owned server by its retained PID, verify the process is gone, and check with `lsof` that no listener remains on the import port. The server also carries a 30-minute automatic shutdown; report which one stopped it.
+2. Offer to remove the superseded snapshot's stale URI files: move the old YAML, plain URI lists, and QR images to Trash, never `rm`; space is only freed after Trash is emptied. Keep the scripts, per-node capture JSONs, and metadata — the captures remain the comparison baseline for any locations not yet refreshed.
+3. Leave the newest capture directory in place for the next refresh.
 
 Diagnostic notes for future API attempts: the effective response-decryption key is the runtime key cached in the `_vsc` localStorage entry (base64 `settings.secret:key`), not `settings.secret` itself; the bundled `url.secret` (base64) decodes via RC4 with that runtime key into the shared secret used in `md5(response.s + sharedSecret)`. The saved `settings.json` secret is the last four hex characters of the sum of the standard CRC32s of `background.js` and `js/app.js` from the installed bundle.
 
