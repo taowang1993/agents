@@ -290,7 +290,7 @@ Generate Vitest + React Testing Library tests for React components, hooks, and u
 
 Resolve in-progress git merge or rebase conflicts.
 
-### reverse-engineer-anything
+### rea
 
 REA instructions for reverse-engineering shipped software artifacts, bundled from rea-agents 4.1.0 without MCP registration.
 
