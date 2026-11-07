@@ -15,8 +15,7 @@ function processes() {
     return match && { pid: Number(match[1]), parent: Number(match[2]), group: Number(match[3]), identity: match[4] };
   }).filter(Boolean);
 }
-function remember(run) {
-  const rows = processes();
+function remember(run, rows = processes()) {
   const root = rows.find(p => p.pid === run.child.pid);
   const groupOwned = !root || !run.owned.has(root.pid) || run.owned.get(root.pid) === root.identity;
   const live = new Set(rows.filter(p => run.owned.get(p.pid) === p.identity).map(p => p.pid));
@@ -27,7 +26,39 @@ function remember(run) {
       run.owned.set(p.pid, p.identity); live.add(p.pid); changed = true;
     }
   }
-  return rows.filter(p => run.owned.get(p.pid) === p.identity);
+  const owned = rows.filter(p => run.owned.get(p.pid) === p.identity);
+  if (run.observations) for (const p of owned) {
+    const previous = run.observations.get(p.pid), observedAt = Date.now();
+    if (!previous && run.observations.size >= 4096) { run.observationsTruncated = true; continue; }
+    run.observations.set(p.pid, { ...(previous ?? { pid: p.pid, birth: p.identity, parent: p.parent, group: p.group, firstObservedAt: observedAt }),
+      lastParent: p.parent, lastGroup: p.group, lastObservedAt: observedAt });
+  }
+  return owned;
+}
+function snapshotRun(run, { ownerPid, ownerBirth, workerPid } = {}) {
+  if (run.stopping) throw new Error('Owned run is stopping or stopped; no live process proof.');
+  const rootBirth = run.owned.get(run.child.pid);
+  if (!rootBirth) throw new Error('Owned root birth has not been observed.');
+  const all = processes(), rows = remember(run, all);
+  const root = rows.find(p => p.pid === run.child.pid && p.identity === rootBirth && p.group === run.child.pid);
+  if (!root) throw new Error('Owned root is no longer live with its recorded birth and group.');
+  const owner = ownerPid === undefined ? undefined : all.find(p => p.pid === ownerPid);
+  if (ownerPid !== undefined && (!owner || root.parent !== ownerPid || (ownerBirth !== undefined && owner.identity !== ownerBirth))) throw new Error('Owned job owner identity or root parent changed.');
+  const worker = workerPid === undefined ? undefined : rows.find(p => p.pid === workerPid && p.parent === root.pid && p.group === root.group);
+  if (workerPid !== undefined && !worker) throw new Error('Owned inert worker is no longer live with its recorded birth, parent and group.');
+  return { version: 1, observedAt: new Date().toISOString(), runnerRevision: revision, rootPid: root.pid, rootBirth,
+    ...(owner ? { owner: { pid: owner.pid, parent: owner.parent, group: owner.group, birth: owner.identity } } : {}),
+    ...(worker ? { workerPid: worker.pid, workerBirth: worker.identity } : {}),
+    processes: rows.map(p => ({ pid: p.pid, parent: p.parent, group: p.group, birth: p.identity })),
+  };
+}
+function statusRun(run) {
+  if (run.stopping) throw new Error('Owned run is stopping or stopped; no live process proof.');
+  const rootBirth = run.owned.get(run.child.pid);
+  if (!rootBirth) throw new Error('Owned root birth has not been observed.');
+  const state = JSON.parse(readFileSync(run.report, 'utf8'));
+  if (state.pid !== run.child.pid || state.ready !== true || state.error) throw new Error('Owned placement report is not current or ready.');
+  return { ...state, id: run.id, processSnapshot: snapshotRun(run) };
 }
 async function stopRun(run) {
   if (run.stopping) return run.stopping;
@@ -40,7 +71,9 @@ async function stopRun(run) {
     const remaining = remember(run);
     if (remaining.length) throw new Error('Owned processes remain: ' + remaining.map(p => p.pid).join(', '));
     return { id: run.id, stopped: true, rootPid: run.child.pid, recordedPids: [...run.owned.keys()],
-      recordedProcesses: [...run.owned].map(([pid, birth]) => ({ pid, birth })), remaining: [], artifacts: run.root };
+      recordedProcesses: [...run.owned].map(([pid, birth]) => ({ pid, birth })),
+      ...(run.observations ? { nativeObservations: [...run.observations.values()], observationsTruncated: run.observationsTruncated === true } : {}),
+      remaining: [], artifacts: run.root };
   })();
   return run.stopping;
 }
@@ -85,4 +118,4 @@ async function startRun(input, signal) {
     throw new Error('Guarded Electron did not become ready within 10 seconds.');
   } catch (error) { await stopRun(run); throw error; }
 }
-module.exports = { startRun, stopRun, remember, revision };
+module.exports = { startRun, stopRun, statusRun, snapshotRun, remember, revision };
