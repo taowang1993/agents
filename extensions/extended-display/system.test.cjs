@@ -44,6 +44,18 @@ test('sandbox policy grammar rejects code, imports, overrides and malformed requ
   for (const extra of [{ executable: 'node' }, { executable: '/bin/true\0' }, { args: [1] }, { cwd: '.' }, { timeoutMs: 0 }, { maxBuffer: 1e9 }, { env: { 'BAD=KEY': 'x' } }, { env: { X: 1 } }, { extra: true }]) assert.throws(() => planRequest(sandbox(extra)));
   assert.doesNotThrow(() => planRequest(sandbox({ policy: '(version 1)(deny default)(allow file-read* (subpath "/tmp/a\\\"b\\\\c"))' })));
 });
+test('sandbox cleanup signals are opt-in and confined to the same sandbox', () => {
+  const requested = policy + '\n(allow signal (target same-sandbox))\n(deny network*)';
+  const plan = planRequest(sandbox({ policy: requested }));
+  assert.equal(plan.args[1], requested + '\n' + require('./guard.cjs').GUI_DENIALS);
+  assert.doesNotMatch(planRequest(sandbox()).args[1], /\(allow signal/);
+  for (const clause of [
+    '(allow signal)', '(allow signal (target self))', '(allow signal (target same-user))',
+    '(allow signal (target others))', '(allow signal (target same-sandbox) (target others))',
+    '(allow signal (target same-sandbox) (literal "/tmp"))', '(allow signal (target "same-sandbox"))',
+    '(allow signal (target same-sandbox))(allow signal)',
+  ]) assert.throws(() => planRequest(sandbox({ policy: policy + clause })), /policy/i);
+});
 test('broker authenticates, validates before execution, bounds bodies, and removes its private socket', async () => {
   const calls = [];
   const broker = await startSystemBroker(async plan => { calls.push(plan); return { stdout: '123 1 123 node\n', stderr: '', code: 0, signal: null }; });

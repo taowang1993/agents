@@ -14,6 +14,14 @@ test('shell hooks retain Seatbelt and attach only a private session capability, 
   await extension({ on: (name, handler) => hooks.set(name, handler), registerTool: tool => tools.set(tool.name, tool) });
   let configPath;
   try {
+    const job = tools.get('guarded_job');
+    assert.ok(job, 'the owned headless-job controls must be a registered tool');
+    assert.equal(job.parameters.type, 'object', 'tool providers require an object-shaped arguments schema');
+    assert.equal(job.parameters.properties.packetPath.type, 'string');
+    assert.equal(job.parameters.properties.packetSha256.pattern, '^[a-f0-9]{64}$');
+    await assert.rejects(job.execute('sealed-fields-never-fall-back', { action: 'prepare', packetPath: '' }), /Sealed preparation/u);
+    assert.equal(await hooks.get('tool_call')({ toolName: 'guarded_job', input: { action: 'status', id: '00000000-0000-0000-0000-000000000000' } }), undefined);
+    await assert.rejects(job.execute('unknown-headless-job', { action: 'status', id: '00000000-0000-0000-0000-000000000000' }), /Unknown owned job ID/u);
     const launcher = tools.get('extended_display');
     assert.equal(launcher.parameters.properties.vault.type, 'string');
     assert.match(launcher.parameters.properties.entry.description, /Obsidian\.app/u);

@@ -8,14 +8,15 @@ const { runInNewContext } = require('node:vm');
 
 // Real broker/runner logic and HTTP; only process creation, ps and signals are fake.
 // These tests are NOT native process-tree or hard-cutoff acceptance.
-function simulatedSystem() {
-  let rows = [], nextPid = 42000, mode;
+function simulatedSystem(closeStatus) {
+  let rows = [], nextPid = 42000, mode, rootChild;
   const born = 'Tue Oct  6 22:00:00 2026';
   const childProcess = {
     execFileSync() { return rows.map(p => `${p.pid} ${p.parent} ${p.group} ${born}`).join('\n'); },
     spawn(_file, args) {
       const pid = ++nextPid; mode = args.at(-1);
       const child = Object.assign(new EventEmitter(), { pid, stdout: new EventEmitter(), stderr: new EventEmitter() });
+      rootChild = child;
       rows.push({ pid, parent: 1, group: pid });
       setImmediate(() => {
         if (mode === 'exit') {
@@ -23,12 +24,24 @@ function simulatedSystem() {
           rows = rows.filter(p => p.pid !== pid);
           child.stdout.emit('data', Buffer.from('ok'));
           child.emit('close', 7, null);
-        } else if (mode === 'output') child.stdout.emit('data', Buffer.alloc(1024, 120));
+        } else if (['timeout', 'output', 'cleanup-failure', 'process-error'].includes(mode)) {
+          child.stdout.emit('data', Buffer.from('before cutoff\n'));
+          child.stderr.emit('data', Buffer.from('diagnostic before cutoff\n'));
+          if (mode === 'output') child.stdout.emit('data', Buffer.alloc(1024, 120));
+          if (mode === 'process-error') child.emit('error', Object.assign(new Error('fixture process error'), { code: 0, signal: 'SIGTERM', errno: -13 }));
+        }
       });
       return child;
     },
   };
-  const fixtureProcess = { ...process, kill: pid => { if (mode !== 'cleanup-failure') rows = rows.filter(p => p.pid !== pid); } };
+  const fixtureProcess = { ...process, kill: pid => {
+    if (mode === 'cleanup-failure') return;
+    rows = rows.filter(p => p.pid !== pid);
+    if (closeStatus && pid === rootChild.pid) {
+      rootChild.stderr.emit('data', Buffer.from('shutdown diagnostic\n'));
+      rootChild.emit('close', closeStatus.code, closeStatus.signal);
+    }
+  } };
   function load(file, runner) {
     const module = { exports: {} }, filename = join(__dirname, file);
     runInNewContext(readFileSync(filename, 'utf8'), {
@@ -60,6 +73,13 @@ for (const mode of ['exit', 'timeout', 'output']) test(`authenticated ${mode} re
     assert.equal(status, mode === 'exit' ? 200 : 500);
     if (mode === 'exit') { assert.equal(body.code, 7); assert.equal(body.stdout, 'ok'); }
     else assert.match(body.error, mode === 'timeout' ? /timed out/ : /output limit/);
+    if (mode !== 'exit') {
+      assert.equal(body.stdout, 'before cutoff\n');
+      assert.equal(body.stderr, 'diagnostic before cutoff\n');
+      assert.ok(Buffer.byteLength(body.stdout) + Buffer.byteLength(body.stderr) <= input(mode).maxBuffer);
+      assert.equal(Object.hasOwn(body, 'code'), false, 'no close was observed in this fixture');
+      assert.equal(Object.hasOwn(body, 'signal'), false);
+    }
     const receipt = body.lifetime;
     assert.equal(receipt.version, 2);
     assert.equal(receipt.ownerId, config.contract.id);
@@ -74,6 +94,38 @@ for (const mode of ['exit', 'timeout', 'output']) test(`authenticated ${mode} re
   } finally { await broker.close(); }
 });
 
+for (const closeStatus of [{ code: 0, signal: null }, { code: null, signal: 'SIGTERM' }]) test(`timeout failure retains observed ${closeStatus.code === null ? 'signal SIGTERM' : 'exit 0'} and shutdown output`, { timeout: 5000 }, async () => {
+  const system = simulatedSystem(closeStatus), broker = await system.startSystemBroker();
+  const config = JSON.parse(readFileSync(broker.configPath, 'utf8'));
+  try {
+    const { status, body } = await call(config, input('timeout'));
+    assert.equal(status, 500);
+    assert.match(body.error, /timed out/);
+    assert.equal(body.stdout, 'before cutoff\n');
+    assert.equal(body.stderr, 'diagnostic before cutoff\nshutdown diagnostic\n');
+    assert.equal(body.code, closeStatus.code);
+    assert.equal(body.signal, closeStatus.signal);
+    assert.equal(body.lifetime.cleanup.stopped, true);
+    assert.equal(system.remaining(), 0);
+  } finally { await broker.close(); }
+});
+
+test('process error preserves buffered output without borrowing an errno as exit status', { timeout: 5000 }, async () => {
+  const system = simulatedSystem(), broker = await system.startSystemBroker();
+  const config = JSON.parse(readFileSync(broker.configPath, 'utf8'));
+  try {
+    const { status, body } = await call(config, input('process-error'));
+    assert.equal(status, 500);
+    assert.match(body.error, /fixture process error/);
+    assert.equal(body.stdout, 'before cutoff\n');
+    assert.equal(body.stderr, 'diagnostic before cutoff\n');
+    assert.equal(Object.hasOwn(body, 'code'), false);
+    assert.equal(Object.hasOwn(body, 'signal'), false);
+    assert.equal(body.lifetime.cleanup.stopped, true);
+    assert.equal(system.remaining(), 0);
+  } finally { await broker.close(); }
+});
+
 test('failed cleanup returns failure evidence, never remaining-empty success or further admission', { timeout: 5000 }, async () => {
   const system = simulatedSystem(), broker = await system.startSystemBroker();
   const config = JSON.parse(readFileSync(broker.configPath, 'utf8'));
@@ -81,6 +133,11 @@ test('failed cleanup returns failure evidence, never remaining-empty success or 
     const { status, body } = await call(config, { ...input('cleanup-failure'), timeoutMs: 20 });
     assert.equal(status, 500);
     assert.equal(body.cleanupFailed, true);
+    assert.match(body.error, /process cleanup failed/);
+    assert.equal(body.stdout, 'before cutoff\n');
+    assert.equal(body.stderr, 'diagnostic before cutoff\n');
+    assert.equal(Object.hasOwn(body, 'code'), false);
+    assert.equal(Object.hasOwn(body, 'signal'), false);
     assert.equal(body.lifetime.cleanup.stopped, false);
     assert.equal(body.lifetime.cleanup.remaining, null);
     assert.equal((await call(config, input('hang'))).status, 503);
