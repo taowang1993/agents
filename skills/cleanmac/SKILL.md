@@ -21,6 +21,8 @@ Use this skill to find and safely remove disk hogs on Max's Mac. Prefer tool-man
 
 Run the smallest useful set for the user's question:
 
+Include [OrbStack and Nix storage](references/orbstack.md) in every full Mac audit when present.
+
 ```bash
 user_var_root="$(dirname "$(getconf DARWIN_USER_TEMP_DIR)")"
 du -sh "$user_var_root"/{T,C,X} 2>/dev/null
@@ -125,7 +127,7 @@ On 2026-07-07 this workflow removed empty leftovers (`.agentskills`, `.app-store
 | `~/projects/tockbot/node_modules/.old_modules-*` | Stale package-manager backup folders under Tockbot `node_modules`. Removed 2.0GB on 2026-06-26. | Confirm `lsof +D` is empty, then delete only `.old_modules-*`. Do not delete active `node_modules` unless explicitly reinstalling dependencies. |
 | `~/projects/tockteam/.cache/raycast-private-mac-package.noindex-*/{stage,app-input/node_modules,deploy-source/node_modules}` | Re-creatable runtime and dependency copies from private TockTeam packaging. The 2026-11-26 cleanup retired copies from seven old builds and recovered about 23.8GB. | Match each root to its original verified build receipt and a completed retirement record for its private app. Check for open files, compare timestamps with the receipt, and exclude all paths reserved by the current handoff or held failure records. Remove only the verified staging directories and retain the build receipts, logs, and active resume artifacts. |
 | `/private/var/tmp/tockteam-*-suite-*/source/{node_modules,.stage/node-runtime,.stage/dsh-runtime}` | Generated dependency and runtime copies in archived TockTeam test runs. 21.5GB of verified duplicate payload was removed on Tao's Mac on 2026-11-27. | Match the original preparation, source revision, and terminal receipt. Protect any archive referenced by the current handoff or execution state. Check that files are idle and compare copied contents, link targets, and modes against the retained seed. Remove only verified duplicate payloads. Record each seed path and keep the source, logs, and evidence. |
-| OrbStack Docker volumes `tockteam-nix-store{,-amd64,-arm64}` | Nix build stores with local outputs and rebuildable dependencies. | Preview each volume with `nix-store --gc --print-dead`. Protect roots, unique builds, source snapshots, and their references. Use `nix-store --delete` on the reviewed paths with standard liveness checks. Verify retained paths and measure APFS free space. Keep the volumes and disk image. |
+| OrbStack disk and `tockteam-nix-store{,-amd64,-arm64}` volumes | Sparse guest storage, Docker caches, and Nix build data. | [Inspect OrbStack and preview focused Nix cleanup](references/orbstack.md). |
 | `/private/var/vm/sleepimage` | macOS safe-sleep/hibernation image. Observed 2GB on 2026-06-21. | Usually skip. It may be recreated; disabling hibernation is not worth the reliability tradeoff unless the user explicitly insists. |
 
 ## Simulator Size Helper
