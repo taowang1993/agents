@@ -31,7 +31,7 @@ type ModesFile = {
 // Only "default" is a forced/built-in mode. Others are just initial suggestions and can be renamed/deleted.
 const DEFAULT_MODE_ORDER = ["default"] as const;
 const CUSTOM_MODE_NAME = "custom" as const;
-const PREFERRED_MODE_NAMES = ["gpt-6.1-sol", "gpt-6-luna", "deepseek-v4-pro"] as const;
+const PREFERRED_MODE_NAMES = ["gpt-6.2-sol", "gpt-6-luna", "deepseek-v4-pro"] as const;
 type PreferredModeName = (typeof PREFERRED_MODE_NAMES)[number];
 
 function expandUserPath(p: string): string {
