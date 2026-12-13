@@ -121,6 +121,7 @@ On 2026-07-07 this workflow removed empty leftovers (`.agentskills`, `.app-store
 | Xcode Documentation Cache | Downloaded/generated Xcode documentation cache. | Safe to remove; Xcode recreates or redownloads it. |
 | `~/.pi/agent/sessions`, `~/.pi/agent/sessions-night` | Pi session transcripts and logs. Removed old `~/.pi/agent/sessions` files older than 30 days, shrinking 4.2GB to 1.5GB on 2026-06-26. | Delete only old files, not the session root: `find ~/.pi/agent/sessions ~/.pi/agent/sessions-night -type f -mtime +30 -delete`; then remove empty dirs. Keep recent sessions for continuity/debugging. |
 | `~/projects/tockbot/node_modules/.old_modules-*` | Stale package-manager backup folders under Tockbot `node_modules`. Removed 2.0GB on 2026-06-26. | Confirm `lsof +D` is empty, then delete only `.old_modules-*`. Do not delete active `node_modules` unless explicitly reinstalling dependencies. |
+| `raycast-installed-proof.noindex-*` and private Mac builds | TockLauncher test apps and backups. The December 13, 2026 inventory found 80 copies. | [Verify ownership and preserve pending checks](references/tocklauncher.md) before removing individual bundles. |
 | `/private/var/vm/sleepimage` | macOS safe-sleep/hibernation image. Observed 2GB on 2026-06-21. | Usually skip. It may be recreated; disabling hibernation is not worth the reliability tradeoff unless the user explicitly insists. |
 
 ## Simulator Size Helper
